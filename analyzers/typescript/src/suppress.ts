@@ -1,3 +1,5 @@
+export interface SerializedDirectives { file: string[]; lines: [number, string[]][] }
+
 /** The suppressions of one file (spec/suppressions.md). */
 export class Directives {
   file: string[] = [];
@@ -16,5 +18,16 @@ export class Directives {
 
   covers(rule: string, line: number): boolean {
     return [this.file, this.lines.get(line) ?? []].some((list) => list.some((id) => id === "*" || id.toLowerCase() === rule.toLowerCase()));
+  }
+
+  toJSON(): SerializedDirectives {
+    return { file: [...this.file], lines: [...this.lines.entries()] };
+  }
+
+  static fromJSON(data: SerializedDirectives): Directives {
+    const d = new Directives();
+    d.file = [...data.file];
+    for (const [line, ids] of data.lines) d.lines.set(line, [...ids]);
+    return d;
   }
 }

@@ -44,23 +44,31 @@ SUPPORTED = [
     "FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP001", "OOP002", "OOP003", "OOP004", "OOP005", "PRN007", "SEC001", "SEC003", "STR002", "STR003",
 ]
 
+GLOBAL_RULES = {"DSN001", "DSN002", "DSN003", "DSN006", "MNT003", "MNT004"}
+
 
 class Run:
     """State of one analysis shared by the detectors."""
 
-    def __init__(self, p, config, edges, graphs, estimates) -> None:
+    def __init__(self, p, config, edges, graphs, estimates, only_modules=None) -> None:
         self.p = p
         self.config = config
         self.edges = edges
         self.graphs = graphs
         self.estimates = estimates
+        self.only_modules = only_modules
         self.findings: list = []
         self.rule = None
         self.ran: dict = {}
         self.active: dict = {}
         self.coverage = None
 
+    def in_scope(self, m) -> bool:
+        return self.only_modules is None or m.id in self.only_modules
+
     def applies(self, m) -> bool:
+        if not self.in_scope(m):
+            return False
         paradigms = self.rule["paradigms"]
         return not paradigms or any(x in self.active.get(m.id, set()) for x in paradigms)
 
@@ -455,7 +463,7 @@ def _mnt003(r: Run) -> None:
             at += 1
 
 
-def normalized(file, ids: dict) -> list:
+def normalize_file_tokens(file) -> list:
     result = []
     for t in file.tokens:
         if t.line in file.import_lines:
@@ -465,9 +473,17 @@ def normalized(file, ids: dict) -> list:
             text = "$id"
         elif t.kind in ("number", "string"):
             text = "$lit"
+        result.append((text, t.line))
+    return result
+
+
+def normalized(file, ids: dict) -> list:
+    source = file.normalized_tokens if getattr(file, "normalized_tokens", None) is not None else normalize_file_tokens(file)
+    result = []
+    for text, line in source:
         if text not in ids:
             ids[text] = len(ids) + 1
-        result.append((ids[text], t.line))
+        result.append((ids[text], line))
     return result
 
 
@@ -581,6 +597,8 @@ def _owner_of(r: Run, m, node: ast.AST) -> str:
 
 def _sec001(r: Run) -> None:
     for m in r.p.modules:
+        if not r.in_scope(m):
+            continue
         tree = m.file.tree
         if tree is None:
             continue
@@ -647,6 +665,8 @@ def _plus_parts(node: ast.AST):
 
 def _sec003(r: Run) -> None:
     for m in r.p.modules:
+        if not r.in_scope(m):
+            continue
         for f in module_functions(m):
             inner = set()
             for n in walk_body(f):

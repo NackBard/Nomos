@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ContractError, checkContract, parseJson } from "./contracts";
+import { changedArgument } from "./incremental";
 import { english } from "./l10n";
 import type { Translate } from "./l10n";
 import type { AnalysisRun, AnalyzerConfig, Facts, Workspace } from "./model";
@@ -12,7 +13,26 @@ const DefaultTimeoutSeconds = 300;
 const SuccessCode = 0;
 const PartialCode = 4;
 
-export interface Manifest { name: string; language: string; version: string; capabilities: { sarif?: boolean } }
+export interface Manifest {
+  name: string;
+  language: string;
+  version: string;
+  files?: string[];
+  capabilities: { sarif?: boolean; incremental?: boolean };
+}
+
+export interface AnalyzeOptions {
+  /** Cache directory passed via `--cache` when the analyzer declares `capabilities.incremental: true` (D-071). */
+  cacheDir?: string;
+  /** Changed paths relative to the analysis root passed via `--changed` when incremental is supported. */
+  changedFiles?: readonly string[];
+  /** Storage folder for long `@list.txt` changed-file lists; defaults to `cacheDir`. */
+  changedStorage?: string;
+  /** Previously read manifest to avoid re-running `<analyzer> manifest` on incremental saves. */
+  manifest?: Manifest;
+  /** Callback invoked once the manifest is available (useful for caching globs and capabilities). */
+  onManifest?: (manifest: Manifest) => void;
+}
 
 /** Why an analyzer did not produce a result; the codes are those of docs/ARCHITECTURE.md. */
 export class AnalyzerError extends Error {}
@@ -111,8 +131,17 @@ export async function readManifest(config: AnalyzerConfig, folder: string, signa
  * `configFile` is the workspace file to pass with --config; by default the folder's nomos.json, if there is one.
  * Errors about starting the analyzer are in the interface language; contract violations, addressed to analyzer authors, in English.
  */
-export async function analyze(config: AnalyzerConfig, folder: string, workspace: Workspace, signal?: AbortSignal, configFile?: string, t: Translate = english): Promise<AnalysisRun> {
-  const manifest = await readManifest(config, folder, signal, t);
+export async function analyze(
+  config: AnalyzerConfig,
+  folder: string,
+  workspace: Workspace,
+  signal?: AbortSignal,
+  configFile?: string,
+  t: Translate = english,
+  options?: AnalyzeOptions,
+): Promise<AnalysisRun> {
+  const manifest = options?.manifest ?? (await readManifest(config, folder, signal, t));
+  options?.onManifest?.(manifest);
   const workingDirectory = config.cwd ? path.resolve(folder, config.cwd) : folder;
   const root = path.resolve(folder, workspace.root ?? ".");
   const sarifRelative = path.posix.join(".nomos", `${config.language}.sarif`);
@@ -125,6 +154,13 @@ export async function analyze(config: AnalyzerConfig, folder: string, workspace:
     fs.mkdirSync(path.dirname(sarifFile), { recursive: true });
     fs.rmSync(sarifFile, { force: true });
     args.push("--sarif", sarifRelative);
+  }
+  if (manifest.capabilities.incremental === true && options?.cacheDir) {
+    args.push("--cache", options.cacheDir);
+    if (options.changedFiles && options.changedFiles.length > 0) {
+      const storageDir = options.changedStorage ?? options.cacheDir;
+      args.push("--changed", changedArgument(storageDir, `${config.language}-${path.basename(options.cacheDir)}`, options.changedFiles));
+    }
   }
 
   const exit = await run(config, folder, args, signal, t);

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import YAML from "yaml";
@@ -82,11 +83,81 @@ function checkManifest(analyzer: Analyzer, validators: ReturnType<typeof loadVal
   return { check: { name: `${analyzer.language}: manifest`, errors }, supported, manifest: valid };
 }
 
-function analyze(analyzer: Analyzer, root: string, sarif?: string, config?: string): { facts?: any; errors: string[]; text?: string; code?: number } {
-  const run = invoke(analyzer.command, ["analyze", "--root", root, ...(sarif ? ["--sarif", sarif] : []), ...(config ? ["--config", config] : [])]);
+function analyze(
+  analyzer: Analyzer,
+  root: string,
+  sarif?: string,
+  config?: string,
+  extraArgs: string[] = [],
+): { facts?: any; errors: string[]; text?: string; code?: number } {
+  const run = invoke(analyzer.command, ["analyze", "--root", root, ...(sarif ? ["--sarif", sarif] : []), ...(config ? ["--config", config] : []), ...extraArgs]);
   if (run.code !== 0 && run.code !== 4) return { errors: [`"analyze" exited with ${run.code ?? "no code"} (expected 0 or 4); stderr: ${firstLine(run.stderr)}`] };
   const parsed = parseJson(run.stdout);
   return parsed.error ? { errors: [parsed.error] } : { facts: parsed.value, text: run.stdout, errors: [], code: run.code ?? undefined };
+}
+
+/** Verifies D-071 byte-identical incremental analysis for any analyzer advertising `capabilities.incremental: true`. */
+function checkIncremental(analyzer: Analyzer, caseIds: string[]): Check {
+  const errors: string[] = [];
+  const preferred = caseIds.includes("metrics-basic") ? ["metrics-basic", ...caseIds.filter((c) => c !== "metrics-basic")] : caseIds;
+  let pickedCase: string | undefined;
+  let pickedConfig: string | undefined;
+  for (const id of preferred) {
+    const spec = readJson(path.join(casesDir, id, "case.json")) as CaseSpec;
+    if (!spec.languages.includes(analyzer.language)) continue;
+    const srcDir = path.join(casesDir, id, analyzer.language, "src");
+    if (!fs.existsSync(srcDir)) continue;
+    pickedCase = id;
+    pickedConfig = spec.config ? path.join(casesDir, id, analyzer.language, "nomos.json") : undefined;
+    break;
+  }
+  if (!pickedCase) return { name: `${analyzer.language}: incremental`, errors };
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `nomos-conf-inc-${analyzer.language}-`));
+  const copyRoot = path.join(tmp, "src");
+  const cacheDir = path.join(tmp, "cache");
+  const sarifRelative = path.posix.join("conformance", "runner", ".out", `${analyzer.language}-incremental.sarif`);
+  const sarifFile = path.join(repoRoot, sarifRelative);
+  fs.mkdirSync(path.dirname(sarifFile), { recursive: true });
+  try {
+    fs.cpSync(path.join(casesDir, pickedCase, analyzer.language, "src"), copyRoot, { recursive: true });
+    const runOnce = (extra: string[]) => {
+      fs.rmSync(sarifFile, { force: true });
+      const res = analyze(analyzer, copyRoot, sarifRelative, pickedConfig, extra);
+      const sarifText = fs.existsSync(sarifFile) ? fs.readFileSync(sarifFile, "utf8") : "";
+      return { res, sarifText };
+    };
+
+    const clean1 = runOnce([]);
+    if (clean1.res.errors.length) {
+      errors.push(...clean1.res.errors.map((e) => `clean run: ${e}`));
+      return { name: `${analyzer.language}: incremental`, errors };
+    }
+    const cold = runOnce(["--cache", cacheDir]);
+    if (cold.res.errors.length) errors.push(...cold.res.errors.map((e) => `cold cache: ${e}`));
+    else if (cold.res.text !== clean1.res.text || cold.sarifText !== clean1.sarifText) errors.push("cold --cache run differs from clean run");
+
+    const warm = runOnce(["--cache", cacheDir]);
+    if (warm.res.errors.length) errors.push(...warm.res.errors.map((e) => `warm cache: ${e}`));
+    else if (warm.res.text !== clean1.res.text || warm.sarifText !== clean1.sarifText) errors.push("warm --cache run differs from clean run");
+
+    const firstFile: string | undefined = clean1.res.facts?.files?.[0]?.path;
+    if (firstFile) {
+      const target = path.join(copyRoot, firstFile);
+      if (fs.existsSync(target)) {
+        fs.appendFileSync(target, "\n", "utf8");
+        const inc = runOnce(["--cache", cacheDir, "--changed", firstFile]);
+        const clean2 = runOnce([]);
+        if (inc.res.errors.length) errors.push(...inc.res.errors.map((e) => `incremental edit: ${e}`));
+        else if (clean2.res.errors.length) errors.push(...clean2.res.errors.map((e) => `clean after edit: ${e}`));
+        else if (inc.res.text !== clean2.res.text || inc.sarifText !== clean2.sarifText) errors.push(`--cache --changed ${firstFile} differs from clean run`);
+      }
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(sarifFile, { force: true });
+  }
+  return { name: `${analyzer.language}: incremental`, errors };
 }
 
 /** Runs every case for every registered analyzer. */
@@ -171,6 +242,11 @@ export function runConformance(analyzers: Analyzer[], only?: string): Check[] {
       checks.push({ name: `${analyzer.language}: ${id}`, errors });
     }
     if (spec.parity?.length) checks.push({ name: `parity: ${id}`, errors: checkParity(spec, factsByLanguage) });
+  }
+  for (const analyzer of analyzers) {
+    if (manifests.get(analyzer.language)?.capabilities?.incremental === true) {
+      checks.push(checkIncremental(analyzer, caseIds));
+    }
   }
   return checks;
 }

@@ -324,15 +324,27 @@ export interface Graphs {
   radius: Map<string, number>;
 }
 
+export interface ModuleSummary { id: string; unitIds: string[] }
+
 export function buildGraphs(p: Project, edges: Edge[]): Graphs {
+  const modules = p.modules.map((m) => ({
+    id: m.id,
+    ref: m,
+    unitIds: [...m.types.map((t) => t.id), ...m.functions.map((f) => f.id)],
+  }));
+  return buildGraphsFromSummary(modules, edges);
+}
+
+export function buildGraphsFromSummary(modules: { id: string; ref?: Module; unitIds: string[] }[], edges: Edge[]): Graphs {
   const g: Graphs = { units: new Graph(), modules: new Graph(), runtimeUnits: new Graph(), runtimeModules: new Graph(), moduleOf: new Map(), radius: new Map() };
-  for (const m of p.modules) {
+  for (const m of modules) {
     g.modules.node(m.id);
     g.runtimeModules.node(m.id);
-    for (const unit of [...m.types, ...m.functions]) {
-      g.moduleOf.set(unit.id, m);
-      g.units.node(unit.id);
-      g.runtimeUnits.node(unit.id);
+    const ref = m.ref ?? ({ id: m.id } as Module);
+    for (const unitId of m.unitIds) {
+      g.moduleOf.set(unitId, ref);
+      g.units.node(unitId);
+      g.runtimeUnits.node(unitId);
     }
   }
   for (const e of edges) {
@@ -346,7 +358,7 @@ export function buildGraphs(p: Project, edges: Edge[]): Graphs {
       units.edge(e.from, e.to);
       const a = g.moduleOf.get(e.from);
       const b = g.moduleOf.get(e.to);
-      if (a && b && a !== b) modules.edge(a.id, b.id);
+      if (a && b && a.id !== b.id) modules.edge(a.id, b.id);
     }
   }
   for (const unit of g.units.next.keys()) g.radius.set(unit, reach(g.units, unit));

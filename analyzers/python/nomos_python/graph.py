@@ -229,27 +229,32 @@ class Graphs:
 
 
 def build_graphs(p: Project, edges: list) -> Graphs:
+    summary = [(m.id, m, [u.id for u in m.types] + [f.id for f in m.functions]) for m in p.modules]
+    return build_graphs_from_summary(summary, edges)
+
+
+def build_graphs_from_summary(modules: list, edges: list) -> Graphs:
     g = Graphs()
-    for m in p.modules:
+    for mod_id, mod_ref, unit_ids in modules:
         for graph in (g.modules, g.runtime_modules):
-            graph.node(m.id)
-        for unit in m.types + m.functions:
-            g.module_of[unit.id] = m
-            g.units.node(unit.id)
-            g.runtime_units.node(unit.id)
+            graph.node(mod_id)
+        for unit_id in unit_ids:
+            g.module_of[unit_id] = mod_ref
+            g.units.node(unit_id)
+            g.runtime_units.node(unit_id)
     for e in edges:
         if e.external:
             continue
         pairs = [(g.units, g.modules)] if e.type_only else [(g.units, g.modules), (g.runtime_units, g.runtime_modules)]
-        for units, modules in pairs:
+        for units, mods in pairs:
             if e.kind == "import":
-                modules.edge(e.source, e.to)
+                mods.edge(e.source, e.to)
                 continue
             units.edge(e.source, e.to)
             a = g.module_of.get(e.source)
             b = g.module_of.get(e.to)
-            if a is not None and b is not None and a is not b:
-                modules.edge(a.id, b.id)
+            if a is not None and b is not None and a.id != b.id:
+                mods.edge(a.id, b.id)
     for unit in g.units.next:
         g.radius[unit] = _reach(g.units, unit)
     return g

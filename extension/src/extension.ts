@@ -5,13 +5,16 @@ import * as vscode from "vscode";
 import { createHash } from "node:crypto";
 import { BundleFolderName, PacksFileName, collectRegistry, findRuntime, implicitWorkspace, inspectCommand, launchConfig, missingPacks, readPacks, readRegistry, selectBundled, writeWorkspaceFile } from "./core/bundle";
 import type { Registry, RuntimeHost, RuntimeRequirement } from "./core/bundle";
-import { diffRuns, formatDelta, loadSnapshot, saveSnapshot, snapshotPath } from "./core/cache";
+import { diffRuns, formatDelta, loadSnapshotData, saveSnapshot, snapshotPath } from "./core/cache";
 import type { RunDelta } from "./core/cache";
+import { analyzerCacheDir, mergeRuns, planAffected, runKey } from "./core/incremental";
+import type { AffectedAnalyzer, IncrementalCandidate } from "./core/incremental";
 import type { AnalysisRun, AnalyzerConfig, Finding, Workspace } from "./core/model";
 import { RulesFileName, localizeFinding, readRules } from "./core/l10n";
 import type { Translate } from "./core/l10n";
 import { PracticesFileName, choiceToStore, describePractices, practiceText, readPractices, unchosenPractices } from "./core/practices";
 import { WorkspaceFileName, analyze, readWorkspace, writePractices } from "./core/runner";
+import type { Manifest } from "./core/runner";
 import { confidenceText, fileContext, findModuleTarget, lensesFor } from "./core/views";
 import type { FindingsFilter, FindingsGroupBy, RevealTarget } from "./core/views";
 import { exportClassDiagram } from "./ui/exportDiagram";
@@ -50,6 +53,12 @@ function workspaceFolders(): string[] {
 
 /** One analyzer to run in one folder; preparing it may ask for a runtime, so it is deferred and fails on its own. */
 interface Planned { language: string; folder: string; prepare(): Promise<{ config: AnalyzerConfig; workspace: Workspace; configFile?: string }> }
+
+const SaveDebounceMs = 400;
+
+function manifestKey(folder: string, language: string): string {
+  return `${language}\u0000${path.resolve(folder)}`;
+}
 
 /** Practices chosen for a folder without nomos.json (D-050); undefined means every practice. */
 function settingPractices(folder: string): string[] | undefined {
@@ -112,6 +121,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   let stale = false;
   let errors: string[] = [];
   let running: AbortController | undefined;
+  const manifestCache = new Map<string, Manifest>();
+  const globsByRunKey = new Map<string, string[]>();
+  const dirtyByFolder = new Map<string, Set<string>>();
+  const dirtyAllFolders = new Set<string>();
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
   const output = vscode.window.createOutputChannel("Nomos");
   const analyzedEvent = new vscode.EventEmitter<void>();
@@ -313,15 +327,73 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     findingsView.description = parts.join(" · ") || undefined;
   }
 
+  function snapshotGlobs(): Record<string, string[]> {
+    const record: Record<string, string[]> = {};
+    for (const [key, globs] of globsByRunKey) if (globs.length) record[key] = globs;
+    return record;
+  }
+
+  function rememberManifest(folder: string, root: string, manifest: Manifest): void {
+    manifestCache.set(manifestKey(folder, manifest.language), manifest);
+    if (manifest.files?.length) globsByRunKey.set(runKey(manifest.language, root), manifest.files);
+  }
+
+  function folderOfPath(filePath: string): string | undefined {
+    const resolved = path.resolve(filePath);
+    let best: string | undefined;
+    for (const folder of workspaceFolders()) {
+      const rel = path.relative(folder, resolved);
+      if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+        if (!best || folder.length > best.length) best = folder;
+      }
+    }
+    return best;
+  }
+
+  function candidatesForFolder(folder: string): IncrementalCandidate[] {
+    if (fs.existsSync(path.join(folder, WorkspaceFileName))) {
+      try {
+        const workspace = readWorkspace(folder);
+        const root = path.resolve(folder, workspace.root ?? ".");
+        return workspace.analyzers.map((a) => {
+          const key = runKey(a.language, root);
+          const run = runs.find((r) => runKey(r.language, r.root) === key);
+          const globs = manifestCache.get(manifestKey(folder, a.language))?.files ?? globsByRunKey.get(key);
+          return { folder, root, language: a.language, globs, run };
+        });
+      } catch {
+        return [];
+      }
+    }
+    const root = path.resolve(folder);
+    return registry().analyzers.map((a) => {
+      const key = runKey(a.language, root);
+      const run = runs.find((r) => runKey(r.language, r.root) === key);
+      return { folder, root, language: a.language, globs: a.files, run };
+    });
+  }
+
+  function pendingAffected(): AffectedAnalyzer[] {
+    const candidates = workspaceFolders().flatMap((folder) => candidatesForFolder(folder));
+    return planAffected(candidates, dirtyByFolder, dirtyAllFolders);
+  }
+
+  function hasPendingDirty(): boolean {
+    return dirtyAllFolders.size > 0 || [...dirtyByFolder.values()].some((set) => set.size > 0);
+  }
+
   function updateStatus(planned = runs.length): void {
     const total = runs.reduce((sum, run) => sum + run.findings.length, 0);
     const scores = runs.filter((r) => r.facts.health).map((r) => `${r.language} ${r.facts.health!.score}`).join(", ");
     if (planned === 0) {
       // "0 findings" here would read as a clean result although nothing ran.
+      status.command = "nomos.analyze";
       status.text = `$(telescope) ${t("Nomos: nothing to analyze")}`;
       status.tooltip = [t("No folder has a nomos.json or files that an installed analyzer reads. Click to analyze again."),
         ...(missingIds.size ? [t("Language packs for the files found: {0}", [...missingIds].join(", "))] : [])].join("\n");
     } else {
+      const affectedLanguages = stale ? [...new Set(pendingAffected().map((a) => a.language))] : [];
+      status.command = stale && affectedLanguages.length ? "nomos.analyzeChanged" : "nomos.analyze";
       const counted = total === 1 ? t("Nomos: {0} finding", total) : t("Nomos: {0} findings", total);
       const totalDelta = lastDeltas.reduce((sum, d) => sum + d.findingsDelta, 0);
       const deltaMark = lastDeltas.length && totalDelta !== 0 ? ` (${formatDelta(totalDelta)})` : "";
@@ -329,8 +401,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       status.text = `${stale ? "$(history)" : "$(telescope)"} ${counted}${deltaMark}${scores ? ` · ${t("health {0}", scores)}` : ""}${staleMark}`;
       const deltaLines = lastDeltas.map((d) =>
         t("{0}: findings {1}, LOC {2}, cycles {3}", d.language, formatDelta(d.findingsDelta), formatDelta(d.locDelta), formatDelta(d.cyclesDelta)));
+      const staleTip = affectedLanguages.length
+        ? t("Files changed since the last analysis ({0}). Click to update changed languages.", affectedLanguages.join(", "))
+        : t("Files changed since the last analysis. Click to analyze again.");
       status.tooltip = [
-        stale ? t("Files changed since the last analysis. Click to analyze again.") : t("Statistics for your own analysis, not a verdict. Click to analyze again."),
+        stale ? staleTip : t("Statistics for your own analysis, not a verdict. Click to analyze again."),
         ...deltaLines,
         ...practiceLines,
       ].join("\n");
@@ -355,6 +430,13 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       void vscode.window.showWarningMessage(t("Nomos analyzes only a trusted folder: it runs the commands of nomos.json and programs named by the workspace settings."));
       return;
     }
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = undefined;
+    }
+    dirtyByFolder.clear();
+    dirtyAllFolders.clear();
+    manifestCache.clear();
     running?.abort();
     const controller = new AbortController();
     running = controller;
@@ -374,7 +456,12 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
             planned++;
             try {
               const { config, workspace, configFile } = await item.prepare();
-              const run = await analyze(config, folder, workspace, controller.signal, configFile, t);
+              const root = path.resolve(folder, workspace.root ?? ".");
+              const run = await analyze(config, folder, workspace, controller.signal, configFile, t, {
+                cacheDir: analyzerCacheDir(storage, folder, item.language),
+                changedStorage: storage,
+                onManifest: (manifest) => rememberManifest(folder, root, manifest),
+              });
               fresh.push({ ...run, findings: run.findings.map((finding) => localizeFinding(finding, rules, t.locale)) });
               for (const d of run.facts.diagnostics) output.appendLine(`${run.language}: ${levelName(d.level, t)}: ${d.file ? `${d.file}: ` : ""}${d.message}`);
             } catch (e) {
@@ -393,13 +480,13 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       previousRuns = runs;
       lastDeltas = diffRuns(previousRuns, fresh);
     }
-    stale = false;
+    stale = hasPendingDirty();
     runs = fresh;
     errors = failures;
     practiceLines = lines;
     const folders = workspaceFolders();
     if (folders.length && fresh.length) {
-      try { saveSnapshot(snapshotPath(storage, folders), fresh); } catch { /* cache is best-effort */ }
+      try { saveSnapshot(snapshotPath(storage, folders), fresh, snapshotGlobs()); } catch { /* cache is best-effort */ }
     }
     publish(planned);
     analyzedEvent.fire();
@@ -409,6 +496,138 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     }
     const partial = fresh.filter((r) => r.partial).map((r) => r.language);
     if (partial.length) void vscode.window.showWarningMessage(t("Nomos: partial result for {0}: some files were not parsed. See the Nomos output.", partial.join(", ")));
+  }
+
+  /** Re-runs only the analyzers whose files changed, preserving unaffected languages (Stage 23.3, D-071). */
+  async function analyzeIncremental(): Promise<void> {
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showWarningMessage(t("Nomos analyzes only a trusted folder: it runs the commands of nomos.json and programs named by the workspace settings."));
+      return;
+    }
+    if (!runs.length) {
+      await analyzeAll();
+      return;
+    }
+    const affected = pendingAffected();
+    if (!affected.length) {
+      dirtyByFolder.clear();
+      dirtyAllFolders.clear();
+      stale = false;
+      updateStatus();
+      return;
+    }
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = undefined;
+    }
+    // Snapshot and clear pending dirty state so edits made during the run are queued for the next cycle.
+    const byFolder = new Map<string, Map<string, AffectedAnalyzer>>();
+    for (const item of affected) {
+      const map = byFolder.get(item.folder) ?? new Map<string, AffectedAnalyzer>();
+      map.set(item.language, item);
+      byFolder.set(item.folder, map);
+    }
+    dirtyByFolder.clear();
+    dirtyAllFolders.clear();
+
+    running?.abort();
+    const controller = new AbortController();
+    running = controller;
+    const fresh: AnalysisRun[] = [];
+    const succeededKeys = new Set<string>();
+    const failures: string[] = [];
+    const langsLabel = [...new Set(affected.map((a) => a.language))].join(", ");
+
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: t("Nomos: updating {0}", langsLabel) }, async () => {
+      for (const [folder, targets] of byFolder) {
+        try {
+          const plannedItems = await plan(folder);
+          for (const item of plannedItems) {
+            const target = targets.get(item.language);
+            if (!target) continue;
+            try {
+              const { config, workspace, configFile } = await item.prepare();
+              const root = path.resolve(folder, workspace.root ?? ".");
+              const cachedManifest = manifestCache.get(manifestKey(folder, item.language));
+              const run = await analyze(config, folder, workspace, controller.signal, configFile, t, {
+                cacheDir: analyzerCacheDir(storage, folder, item.language),
+                changedFiles: target.changedFiles,
+                changedStorage: storage,
+                manifest: cachedManifest,
+                onManifest: (manifest) => rememberManifest(folder, root, manifest),
+              });
+              fresh.push({ ...run, findings: run.findings.map((finding) => localizeFinding(finding, rules, t.locale)) });
+              succeededKeys.add(runKey(run.language, run.root));
+              for (const d of run.facts.diagnostics) output.appendLine(`${run.language}: ${levelName(d.level, t)}: ${d.file ? `${d.file}: ` : ""}${d.message}`);
+            } catch (e) {
+              failures.push((e as Error).message);
+            }
+          }
+        } catch (e) {
+          failures.push((e as Error).message);
+        }
+      }
+    });
+    if (running !== controller) return;
+    running = undefined;
+    const merged = mergeRuns(runs, fresh, succeededKeys);
+    previousRuns = runs;
+    lastDeltas = diffRuns(previousRuns, merged);
+    runs = merged;
+    errors = failures;
+    stale = hasPendingDirty();
+    const folders = workspaceFolders();
+    if (folders.length && merged.length) {
+      try { saveSnapshot(snapshotPath(storage, folders), merged, snapshotGlobs()); } catch { /* cache is best-effort */ }
+    }
+    publish(merged.length);
+    analyzedEvent.fire();
+    for (const message of failures) {
+      output.appendLine(`${levelName("error", t)}: ${message}`);
+      void vscode.window.showErrorMessage(`Nomos: ${message}`);
+    }
+    const partial = fresh.filter((r) => r.partial).map((r) => r.language);
+    if (partial.length) void vscode.window.showWarningMessage(t("Nomos: partial result for {0}: some files were not parsed. See the Nomos output.", partial.join(", ")));
+  }
+
+  function scheduleIncremental(): void {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = undefined;
+      void analyzeIncremental();
+    }, SaveDebounceMs);
+  }
+
+  function recordFileChanges(filePaths: readonly string[]): void {
+    let anyRelevant = false;
+    for (const rawPath of filePaths) {
+      if (!rawPath) continue;
+      const normalized = rawPath.replaceAll("\\", "/");
+      if (normalized.includes("/.nomos/") || normalized.endsWith("/.nomos")) continue;
+      const folder = folderOfPath(rawPath);
+      if (!folder) continue;
+      if (path.basename(rawPath) === WorkspaceFileName && path.resolve(path.dirname(rawPath)) === path.resolve(folder)) {
+        dirtyAllFolders.add(folder);
+        for (const key of [...manifestCache.keys()]) if (key.endsWith(`\u0000${path.resolve(folder)}`)) manifestCache.delete(key);
+        anyRelevant = true;
+        continue;
+      }
+      const candidates = candidatesForFolder(folder);
+      const probe = new Map<string, Set<string>>([[folder, new Set([rawPath])]]);
+      if (planAffected(candidates, probe, new Set()).length === 0) continue;
+      const set = dirtyByFolder.get(folder) ?? new Set<string>();
+      set.add(rawPath);
+      dirtyByFolder.set(folder, set);
+      anyRelevant = true;
+    }
+    if (!anyRelevant) return;
+    if (vscode.workspace.getConfiguration("nomos").get<boolean>("analyzeOnSave", false)) {
+      if (runs.length) scheduleIncremental();
+      else void analyzeAll();
+    } else if (runs.length) {
+      stale = true;
+      updateStatus();
+    }
   }
 
   /** Lets the person tick the practices to look at; the choice goes to nomos.json when the folder has one, else to the settings. */
@@ -491,10 +710,12 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
 
   context.subscriptions.push(
     output, analyzedEvent, diagnostics, status, currentFileView, findingsView,
+    { dispose: () => { if (saveTimer) clearTimeout(saveTimer); } },
     vscode.window.registerTreeDataProvider("nomos.paradigms", paradigms),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, lenses),
     vscode.window.onDidChangeActiveTextEditor(() => refreshCurrentFile()),
     vscode.commands.registerCommand("nomos.analyze", analyzeAll),
+    vscode.commands.registerCommand("nomos.analyzeChanged", analyzeIncremental),
     vscode.commands.registerCommand("nomos.showGraph", () => showGraph(context, () => runs)),
     vscode.commands.registerCommand("nomos.openGraphWindow", () => openGraphWindow(context, () => runs)),
     vscode.commands.registerCommand("nomos.choosePractices", choosePractices),
@@ -535,23 +756,28 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       if (event.affectsConfiguration("nomos.graph.direction")) refreshGraph();
     }),
     vscode.workspace.onDidSaveTextDocument((document) => {
-      const own = path.basename(document.uri.fsPath) === WorkspaceFileName || path.basename(path.dirname(document.uri.fsPath)) === ".nomos";
-      if (own) return;
-      if (vscode.workspace.getConfiguration("nomos").get<boolean>("analyzeOnSave", false)) {
-        void analyzeAll();
-      } else if (runs.length && !stale) {
-        stale = true;
-        updateStatus();
-      }
+      if (document.uri.scheme === "file") recordFileChanges([document.uri.fsPath]);
+    }),
+    vscode.workspace.onDidCreateFiles((event) => {
+      recordFileChanges(event.files.filter((u) => u.scheme === "file").map((u) => u.fsPath));
+    }),
+    vscode.workspace.onDidDeleteFiles((event) => {
+      recordFileChanges(event.files.filter((u) => u.scheme === "file").map((u) => u.fsPath));
+    }),
+    vscode.workspace.onDidRenameFiles((event) => {
+      recordFileChanges(event.files.flatMap((pair) => [pair.oldUri, pair.newUri]).filter((u) => u.scheme === "file").map((u) => u.fsPath));
     }),
   );
 
   // Restore the last analysis from globalStorage on startup without running any analyzer (Stage 23.1, D-042).
   const folders = workspaceFolders();
   if (vscode.workspace.isTrusted && folders.length) {
-    const cached = loadSnapshot(snapshotPath(storage, folders));
-    if (cached?.length) {
-      runs = cached;
+    const cached = loadSnapshotData(snapshotPath(storage, folders));
+    if (cached?.runs.length) {
+      runs = cached.runs;
+      if (cached.fileGlobs) {
+        for (const [key, globs] of Object.entries(cached.fileGlobs)) globsByRunKey.set(key, globs);
+      }
       analyzed = true;
       void vscode.commands.executeCommand("setContext", "nomos.analyzed", true);
       publish(runs.length);

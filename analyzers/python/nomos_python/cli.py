@@ -9,7 +9,7 @@ SUCCESS, UNEXPECTED, USAGE, BAD_INPUT, PARTIAL = 0, 1, 2, 3, 4
 
 
 def _usage(message: str) -> int:
-    sys.stderr.write(f"{message}\nUsage: nomos-python manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>]\n")
+    sys.stderr.write(f"{message}\nUsage: nomos-python manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>] [--cache <dir>] [--changed <list>]\n")
     return USAGE
 
 
@@ -19,6 +19,7 @@ def _write(text: str) -> None:
 
 
 def _analyze(args: list) -> int:
+    from .cache import analyze_with_cache, parse_changed_list
     from .config import ConfigError, load_config
     from .facts import analyze
     from .project import Project
@@ -28,7 +29,7 @@ def _analyze(args: list) -> int:
     for i in range(0, len(args), 2):
         if i + 1 >= len(args):
             return _usage(f"Missing value for {args[i]}")
-        if args[i] not in ("--root", "--sarif", "--config", "--rules", "--files"):
+        if args[i] not in ("--root", "--sarif", "--config", "--rules", "--files", "--cache", "--changed"):
             return _usage(f"Unknown option: {args[i]}")
         values[args[i]] = args[i + 1]  # --files is ignored: the analyzer always reads the whole root (partialAnalysis = false)
     root = values.get("--root")
@@ -50,10 +51,13 @@ def _analyze(args: list) -> int:
             if rule not in SUPPORTED:
                 return _usage(f"Unknown rule: {rule}")
             selected.add(rule)
-    include, exclude = config.scope()
-    project = Project(root)
-    project.load(include, exclude)
-    facts, partial = analyze(project, root, values.get("--sarif"), selected, config)
+    if values.get("--cache"):
+        facts, partial = analyze_with_cache(root, values.get("--sarif"), selected, config, values["--cache"], parse_changed_list(values.get("--changed")))
+    else:
+        include, exclude = config.scope()
+        project = Project(root)
+        project.load(include, exclude)
+        facts, partial = analyze(project, root, values.get("--sarif"), selected, config)
     _write(facts)
     return PARTIAL if partial else SUCCESS  # findings never change the exit code, only an incomplete result does
 

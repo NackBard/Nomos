@@ -87,9 +87,11 @@ An analyzer is a standalone program. The extension and CI call it the same way:
 | Command | Result |
 |---|---|
 | `<analyzer> manifest` | the manifest on stdout |
-| `<analyzer> analyze --root <path> [--files <list>] [--sarif <file>]` | facts on stdout; with `--sarif` the check results go to the file, whose path is in `checks.sarifFile` |
+| `<analyzer> analyze --root <path> [--files <list>] [--sarif <file>] [--cache <dir>] [--changed <list>]` | facts on stdout; with `--sarif` the check results go to the file, whose path is in `checks.sarifFile` |
 
-`--files` is a list of paths relative to `--root`, one per line in a file `@list.txt` or comma-separated arguments. An analyzer without partial analysis (`capabilities.partialAnalysis = false`) ignores `--files` and analyzes everything; the client takes this into account. All current analyzers work this way, and the clients always analyze the whole root: graphs, Ca, Ce and cycles over part of the files are wrong (D-040).
+`--files` is a list of paths relative to `--root`, one per line in a file `@list.txt` or comma-separated arguments. An analyzer without partial analysis (`capabilities.partialAnalysis = false`) ignores `--files` and analyzes everything; the client takes this into account. All current analyzers work this way, and clients always expect full facts over the whole root: graphs, Ca, Ce and cycles over part of the files are wrong (D-040).
+
+`--cache <dir>` and `--changed <list>` (same list format as `--files`) enable optional incremental analysis (manifest contract `1.3.0`, `capabilities.incremental = true`, D-071). Clients pass them only to analyzers that declare `incremental: true`; others automatically fall back to a full run. An incremental analyzer reparses only changed and affected modules, yet still emits full facts and SARIF byte-for-byte identical to a clean run, and transparently falls back to a full analysis when configuration changes or the cache is invalid.
 
 Further options shared by all: `--config <nomos.json>` (the workspace file, `contracts/nomos.schema.json`) and `--rules <comma-separated ids>`. Without options, behavior follows the manifest and the defaults of `spec/rules`. An analyzer must work without `--config`: that is how the extension runs it in a folder without `nomos.json`.
 

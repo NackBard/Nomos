@@ -1,32 +1,36 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import type { Config, SpecRule } from "./config.ts";
 import { ordinal, specRules } from "./config.ts";
 import { Coverage } from "./coverage.ts";
-import { timeEstimates } from "./estimate.ts";
-import { buildGraphs, collectEdges, components } from "./graph.ts";
+import { selfCalls, timeEstimates } from "./estimate.ts";
+import type { Edge } from "./graph.ts";
+import { buildGraphs, buildGraphsFromSummary, collectEdges, components } from "./graph.ts";
 import {
   allocationDepth, atfd, cyclomatic, dit, halsteadVolume, hofOrder, isInstanceMethod, lambdaNesting, lcom4, lineSpan, maintainabilityIndex,
   maxNesting, memberUse, mostUsedForeign, parameterCount, round, spaceDegree, tcc, testedTypes, wmc,
 } from "./metrics.ts";
 import type { Evidence } from "./paradigms.ts";
 import { activeParadigms, collectEvidence, pureFunctions } from "./paradigms.ts";
-import type { Project } from "./project.ts";
+import type { Module, Place, Project } from "./project.ts";
 import { extensions } from "./project.ts";
 import type { Finding } from "./rules.ts";
-import { Run, detectors, fingerprint, sortFindings, supported } from "./rules.ts";
-import { selfCalls } from "./estimate.ts";
+import { Run, detectors, fingerprint, globalRules, normalizeFileTokens, sortFindings, supported } from "./rules.ts";
 import { members, parameters, returnTypeName, satisfies } from "./structure.ts";
+import type { SerializedDirectives } from "./suppress.ts";
+import { Directives } from "./suppress.ts";
 
 /** Protocol identity. */
 export const analyzerName = "nomos-typescript";
 export const analyzerVersion = "0.1.0";
 const factsVersion = "1.3.0";
-const manifestVersion = "1.2.0";
+const manifestVersion = "1.3.0";
 
 const languageNames: Record<string, string> = { typescript: "TypeScript", javascript: "JavaScript" };
 
-/** The manifest of one language: the analyzer is one program with two registry entries (D-055). */
+/** The manifest of one language: the analyzer is one program with two registry entries (D-055, D-071). */
 export function manifest(language: string): unknown {
   const byId = new Map(specRules().map((r) => [r.id, r]));
   return {
@@ -36,7 +40,7 @@ export function manifest(language: string): unknown {
     schemaVersion: manifestVersion,
     paradigms: ["functional", "oop", "structural"],
     files: extensions[language].map((e) => `**/*${e}`),
-    capabilities: { semantic: true, supportedRules: supported, partialAnalysis: false, sarif: true },
+    capabilities: { semantic: true, supportedRules: supported, partialAnalysis: false, sarif: true, incremental: true },
     rules: supported.map((id) => {
       const rule = byId.get(id)!;
       return { id, category: rule.category, paradigms: [...rule.paradigms].sort(ordinal), title: rule.title };
@@ -85,29 +89,282 @@ export interface Result { facts: string; partial: boolean }
 
 export interface Options { root: string; sarif?: string; selected?: Set<string>; config: Config }
 
-/** Runs the detectors and builds facts; SARIF goes to the file named in the options. */
-export function analyze(p: Project, options: Options): Result {
+/** Self-contained serializable summary of one module (file), reused across incremental runs (D-071). */
+export interface CachedModule {
+  path: string;
+  id: string;
+  name: string;
+  lines: number;
+  loc: number;
+  broken: boolean;
+  directives: SerializedDirectives;
+  normalizedTokens: { text: string; line: number }[];
+  hasInterface: boolean;
+  interfaceHash: string;
+  hasClassWithoutTypeParams: boolean;
+  hasGlobalAugmentation: boolean;
+  /** Type unit ids and metadata needed for global graph & global rules. */
+  typeMeta: { id: string; name: string; isAbstract: boolean; place: Place }[];
+  /** Free function unit ids and metadata needed for global graph & global rules. */
+  freeFnMeta: { id: string; place: Place }[];
+  types: Record<string, unknown>[];
+  functions: Record<string, unknown>[];
+  edges: Edge[];
+  evidence: Evidence[];
+  activeParadigms: string[];
+  localFindings: Finding[];
+}
+
+function moduleInterfaceInfo(m: Module): { hasInterface: boolean; interfaceHash: string } {
+  const ifaces = m.types.filter((t) => t.kind === "interface" && t.typeParameters.length === 0 && t.members.length + t.methods.length > 0);
+  if (ifaces.length === 0) return { hasInterface: false, interfaceHash: "" };
+  const hash = createHash("sha256");
+  for (const t of ifaces) {
+    hash.update(t.id);
+    hash.update("\0");
+    for (const part of t.parts) {
+      hash.update(part.getText(m.file.sf));
+      hash.update("\0");
+    }
+  }
+  return { hasInterface: true, interfaceHash: hash.digest("hex") };
+}
+
+function hasGlobalAugmentation(sf: ts.SourceFile): boolean {
+  for (const st of sf.statements) {
+    if (ts.isModuleDeclaration(st)) {
+      if ((st.flags & ts.NodeFlags.GlobalAugmentation) !== 0 || ts.isStringLiteral(st.name) || (ts.isIdentifier(st.name) && st.name.text === "global")) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Extracts per-module facts, edges, paradigm evidence and local (non-global) findings for the modules in `p`
+ * (or only those in `onlyModuleIds` when running incrementally).
+ */
+export function extractCachedModules(p: Project, options: Options, onlyModuleIds?: ReadonlySet<string>): CachedModule[] {
   const { config } = options;
   const edges = collectEdges(p);
   const graphs = buildGraphs(p, edges);
   const estimates = timeEstimates(p);
-  const run = new Run(p, config, edges, graphs, estimates);
+  const run = new Run(p, config, edges, graphs, estimates, onlyModuleIds);
   const pure = pureFunctions(p);
   const enabled = config.enabledParadigms();
-  const report = config.rules.MNT004?.threshold?.report;
-  if (typeof report === "string" && report !== "") {
-    try {
-      run.coverage = Coverage.load(path.join(options.root, report));
-    } catch {
-      run.coverage = undefined;
-    }
-  }
+
   const evidence = new Map<string, Evidence[]>();
   const shown = new Map<string, string[]>();
   for (const m of p.modules) {
-    evidence.set(m.id, collectEvidence(p, m, pure));
-    shown.set(m.id, activeParadigms(evidence.get(m.id)!));
-    run.active.set(m.id, new Set(shown.get(m.id)!.filter((x) => enabled.has(x))));
+    if (onlyModuleIds && !onlyModuleIds.has(m.id)) continue;
+    const ev = collectEvidence(p, m, pure);
+    const active = activeParadigms(ev);
+    evidence.set(m.id, ev);
+    shown.set(m.id, active);
+    run.active.set(m.id, new Set(active.filter((x) => enabled.has(x))));
+  }
+
+  const rules = specRules();
+  const supportedSet = new Set(supported);
+  const outside = config.outsidePractices();
+  for (const rule of rules) {
+    if (!supportedSet.has(rule.id) || globalRules.has(rule.id)) continue;
+    const explicit = config.rules[rule.id]?.enabled;
+    const byConfig = explicit === false || (options.selected !== undefined && !options.selected.has(rule.id));
+    const practiceMessage = explicit === undefined ? outside?.get(rule.id) : undefined;
+    const anyEnabled = rule.paradigms.length === 0 || rule.paradigms.some((x) => enabled.has(x));
+    if (byConfig || practiceMessage || !anyEnabled) continue;
+    run.rule = rule;
+    run.ran.set(rule.id, rule);
+    detectors[rule.id](run);
+  }
+
+  const edgesByModule = new Map<string, Edge[]>();
+  for (const e of edges) {
+    const modId = e.kind === "import" ? e.from : graphs.moduleOf.get(e.from)?.id;
+    if (!modId) continue;
+    if (onlyModuleIds && !onlyModuleIds.has(modId)) continue;
+    const list = edgesByModule.get(modId);
+    if (list) list.push(e);
+    else edgesByModule.set(modId, [e]);
+  }
+
+  const findingsByFile = new Map<string, Finding[]>();
+  for (const f of run.findings) {
+    const list = findingsByFile.get(f.place.file);
+    if (list) list.push(f);
+    else findingsByFile.set(f.place.file, [f]);
+  }
+
+  const allTypes = p.allTypes();
+  const result: CachedModule[] = [];
+  for (const m of p.modules) {
+    if (onlyModuleIds && !onlyModuleIds.has(m.id)) continue;
+    const ifaceInfo = moduleInterfaceInfo(m);
+    const types = m.types.map((t) => {
+      const metrics: Record<string, number | null> = {
+        lines: lineSpan(t.place),
+        memberCount: t.members.length + t.methods.filter((x) => x.kind !== "accessor").length,
+        methodCount: t.methods.filter((x) => x.kind === "method" || x.kind === "constructor").length,
+        blastRadius: 0,
+      };
+      if (t.kind === "class") {
+        metrics.dit = dit(p, t);
+        metrics.cbo = run.cbo(t);
+        metrics.lcom4 = lcom4(p, t);
+        metrics.wmc = wmc(t);
+        metrics.atfd = atfd(p, t);
+        metrics.tcc = tcc(p, t);
+      }
+      const entry: Record<string, unknown> = { id: t.id, name: t.name, module: t.module.id, kind: t.kind, isAbstract: t.isAbstract, location: t.place };
+      if (t.typeParameters.length > 0) entry.typeParameters = t.typeParameters;
+      const own = members(p, t);
+      if (own) entry.members = own;
+      const implicit = satisfies(p, t, allTypes);
+      if (implicit) entry.satisfies = implicit;
+      entry.metrics = metrics;
+      return entry;
+    });
+
+    const modFunctions = [...m.functions, ...m.types.flatMap((t) => t.methods)];
+    const functions = modFunctions.map((f) => {
+      const metrics: Record<string, number | null> = {
+        cyclomatic: cyclomatic(f), maxNesting: maxNesting(f), parameterCount: parameterCount(f), lines: lineSpan(f.place),
+        hofOrder: hofOrder(f), lambdaNesting: lambdaNesting(f), typeTests: testedTypes(p, f).length, blastRadius: 0,
+        timeDegree: null, timeLogFactor: null, timeExponential: null, spaceDegree: null, allocationDepth: null, foreignMembers: null, ownMembers: null,
+        halsteadVolume: null, maintainabilityIndex: null,
+      };
+      const volume = halsteadVolume(f);
+      if (volume !== null) {
+        metrics.halsteadVolume = round(volume, 4);
+        metrics.maintainabilityIndex = round(maintainabilityIndex(f)!, 4);
+      }
+      const growth = estimates.get(f.id);
+      if (growth) {
+        metrics.timeExponential = growth.exponential ? 1 : 0;
+        if (!growth.exponential) {
+          metrics.timeDegree = growth.degree;
+          metrics.timeLogFactor = growth.log;
+        }
+        metrics.spaceDegree = spaceDegree(f, selfCalls(p, f).length);
+        metrics.allocationDepth = allocationDepth(f);
+      }
+      if (isInstanceMethod(f)) {
+        metrics.foreignMembers = mostUsedForeign(p, f).members.length;
+        metrics.ownMembers = memberUse(p, f).own.size;
+      }
+      const entry: Record<string, unknown> = { id: f.id, name: f.name, module: f.module.id };
+      if (f.owner) entry.type = f.owner.id;
+      entry.kind = f.kind;
+      entry.visibility = f.visibility;
+      entry.location = f.place;
+      entry.parameters = parameters(f);
+      const ret = returnTypeName(f);
+      if (ret) entry.returnTypeName = ret;
+      if (f.isStatic) entry.isStatic = true;
+      if (f.isAbstract) entry.isAbstract = true;
+      entry.metrics = metrics;
+      return entry;
+    });
+
+    result.push({
+      path: m.file.path,
+      id: m.id,
+      name: m.name,
+      lines: m.file.lines,
+      loc: m.file.loc,
+      broken: m.file.broken,
+      directives: m.file.directives.toJSON(),
+      normalizedTokens: normalizeFileTokens(m.file),
+      hasInterface: ifaceInfo.hasInterface,
+      interfaceHash: ifaceInfo.interfaceHash,
+      hasClassWithoutTypeParams: m.types.some((t) => t.kind === "class" && t.typeParameters.length === 0),
+      hasGlobalAugmentation: hasGlobalAugmentation(m.file.sf),
+      typeMeta: m.types.map((t) => ({ id: t.id, name: t.name, isAbstract: t.isAbstract, place: t.place })),
+      freeFnMeta: m.functions.map((f) => ({ id: f.id, place: f.place })),
+      types,
+      functions,
+      edges: edgesByModule.get(m.id) ?? [],
+      evidence: evidence.get(m.id)!,
+      activeParadigms: shown.get(m.id)!,
+      localFindings: findingsByFile.get(m.file.path) ?? [],
+    });
+  }
+  return result;
+}
+
+/**
+ * Assembles the final deterministic facts and SARIF from a complete ordered list of `CachedModule`s.
+ * Shared by both clean and incremental runs so their outputs are structurally guaranteed byte-identical (D-071).
+ */
+export function assembleResult(
+  language: string,
+  orderedModules: CachedModule[],
+  configNotes: { level: string; message: string; file?: string; code?: string }[],
+  options: Options,
+): Result {
+  const { config } = options;
+  const enabled = config.enabledParadigms();
+  let coverage: Coverage | undefined;
+  const report = config.rules.MNT004?.threshold?.report;
+  if (typeof report === "string" && report !== "") {
+    try {
+      coverage = Coverage.load(path.join(options.root, report));
+    } catch {
+      coverage = undefined;
+    }
+  }
+
+  const allEdges = orderedModules.flatMap((m) => m.edges);
+  // Build a lightweight project view so the global detectors in rules.ts run unmodified.
+  const synthModules: any[] = [];
+  const synthFiles: any[] = [];
+  const synthTypes = new Map<string, any>();
+  const synthFunctions = new Map<string, any>();
+  const directivesByFile = new Map<string, Directives>();
+  const moduleIdByFile = new Map<string, string>();
+  for (const m of orderedModules) {
+    const fileObj = { path: m.path, lines: m.lines, loc: m.loc, normalizedTokens: m.normalizedTokens };
+    const modObj: any = { id: m.id, name: m.name, file: fileObj, types: [], functions: [] };
+    for (const tm of m.typeMeta) {
+      const tObj = { id: tm.id, name: tm.name, isAbstract: tm.isAbstract, place: tm.place, module: modObj };
+      modObj.types.push(tObj);
+      synthTypes.set(tm.id, tObj);
+    }
+    for (const fm of m.freeFnMeta) {
+      const fObj = { id: fm.id, place: fm.place, module: modObj };
+      modObj.functions.push(fObj);
+      synthFunctions.set(fm.id, fObj);
+    }
+    synthModules.push(modObj);
+    synthFiles.push(fileObj);
+    directivesByFile.set(m.path, Directives.fromJSON(m.directives));
+    moduleIdByFile.set(m.path, m.id);
+  }
+  const synthProject = {
+    language,
+    modules: synthModules,
+    files: synthFiles,
+    types: synthTypes,
+    functions: synthFunctions,
+    allTypes: () => [...synthTypes.values()].sort((a, b) => ordinal(a.id, b.id)),
+  } as unknown as Project;
+
+  const graphs = buildGraphsFromSummary(
+    synthModules.map((m) => ({
+      id: m.id,
+      ref: m,
+      unitIds: [...m.types.map((t: any) => t.id), ...m.functions.map((f: any) => f.id)],
+    })),
+    allEdges,
+  );
+
+  const run = new Run(synthProject, config, allEdges, graphs, new Map());
+  run.coverage = coverage;
+  for (const m of orderedModules) {
+    run.active.set(m.id, new Set(m.activeParadigms.filter((x) => enabled.has(x))));
+    for (const f of m.localFindings) run.findings.push({ ...f });
   }
 
   const rules = specRules();
@@ -116,7 +373,7 @@ export function analyze(p: Project, options: Options): Result {
   const skips: Skipped[] = [];
   const categories = new Set<string>();
   const inputs: Record<string, boolean> = { "layer-config": config.layers.length > 0, "coverage-report": !!run.coverage };
-  const languageName = languageNames[p.language];
+  const languageName = languageNames[language];
   for (const rule of rules) {
     if (!supportedSet.has(rule.id)) {
       if (!rule.id.includes(".")) {
@@ -126,7 +383,6 @@ export function analyze(p: Project, options: Options): Result {
     }
     const explicit = config.rules[rule.id]?.enabled;
     const byConfig = explicit === false || (options.selected !== undefined && !options.selected.has(rule.id));
-    // An explicit rules.<id>.enabled wins over the practices (D-051).
     const practiceMessage = explicit === undefined ? outside?.get(rule.id) : undefined;
     const anyEnabled = rule.paradigms.length === 0 || rule.paradigms.some((x) => enabled.has(x));
     if (!anyEnabled) {
@@ -140,7 +396,7 @@ export function analyze(p: Project, options: Options): Result {
     run.rule = rule;
     run.ran.set(rule.id, rule);
     categories.add(rule.category);
-    detectors[rule.id](run);
+    if (globalRules.has(rule.id)) detectors[rule.id](run);
     for (const input of rule.requires ?? []) {
       if (!inputs[input]) skips.push({ ruleId: rule.id, reason: "missing-input", message: `Rule not applied: no ${input} in the configuration` });
     }
@@ -148,8 +404,8 @@ export function analyze(p: Project, options: Options): Result {
   for (const rule of rules) {
     if (!supportedSet.has(rule.id) || rule.paradigms.length === 0) continue;
     const ran = run.ran.has(rule.id);
-    for (const m of p.modules) {
-      const own = shown.get(m.id)!;
+    for (const m of orderedModules) {
+      const own = m.activeParadigms;
       const applies = rule.paradigms.some((x) => own.includes(x));
       const isActive = rule.paradigms.some((x) => own.includes(x) && enabled.has(x));
       if (!applies) skips.push({ ruleId: rule.id, module: m.id, reason: "paradigm-not-detected", message: notApplicable(rule.paradigms[0]) });
@@ -158,120 +414,69 @@ export function analyze(p: Project, options: Options): Result {
   }
   skips.sort((a, b) => ordinal(a.ruleId, b.ruleId) || ordinal(a.module ?? "", b.module ?? "") || ordinal(a.reason, b.reason));
 
-  const byFile = new Map(p.files.map((f) => [f.path, f]));
   const sorted = sortFindings(run.findings);
-  const findings = sorted.filter((f) => !byFile.get(f.place.file)?.directives.covers(f.rule, f.place.startLine));
+  const findings = sorted.filter((f) => !directivesByFile.get(f.place.file)?.covers(f.rule, f.place.startLine));
   const suppressed = sorted.length - findings.length;
-  for (const f of findings) if (!f.module && byFile.get(f.place.file)) f.module = byFile.get(f.place.file)!.module.id;
+  for (const f of findings) if (!f.module && moduleIdByFile.has(f.place.file)) f.module = moduleIdByFile.get(f.place.file)!;
   const categoryList = [...categories].sort(ordinal);
 
-  const diagnostics: { level: string; message: string; file?: string; code?: string }[] = [...p.notes];
+  const diagnostics: { level: string; message: string; file?: string; code?: string }[] = [...configNotes];
   let partial = false;
-  const files = p.files.map((f) => {
-    const entry: Record<string, unknown> = { path: f.path, lines: f.lines, loc: f.loc };
+  const files = orderedModules.map((m) => {
+    const entry: Record<string, unknown> = { path: m.path, lines: m.lines, loc: m.loc };
     if (run.coverage) {
-      const percent = run.coverage.percent(f.path);
+      const percent = run.coverage.percent(m.path);
       if (percent !== undefined) entry.coverage = percent;
     }
-    entry.module = f.module.id;
-    entry.parsed = !f.broken;
-    if (f.broken) {
+    entry.module = m.id;
+    entry.parsed = !m.broken;
+    if (m.broken) {
       partial = true;
-      diagnostics.push({ level: "warning", message: "Syntax errors: declarations in this file may be missing from the facts.", file: f.path, code: "syntax-error" });
+      diagnostics.push({ level: "warning", message: "Syntax errors: declarations in this file may be missing from the facts.", file: m.path, code: "syntax-error" });
     }
     return entry;
   });
   if (suppressed > 0) diagnostics.push({ level: "info", message: `${suppressed} finding(s) suppressed by directives.`, code: "suppressed" });
-  if (p.files.length === 0) diagnostics.push({ level: "info", message: `No ${languageName} files under the root outside dependency and build folders.`, code: "no-files" });
+  if (orderedModules.length === 0) diagnostics.push({ level: "info", message: `No ${languageName} files under the root outside dependency and build folders.`, code: "no-files" });
 
   let total = 0;
   let totalLoc = 0;
-  const modules = p.modules.map((m) => {
-    const loc = m.file.loc;
+  const modules = orderedModules.map((m, idx) => {
+    const loc = m.loc;
     const own = findings.filter((f) => f.module === m.id);
     const health = score(config, loc, own, categoryList);
     total += health.score * loc;
     totalLoc += loc;
-    const { ca, ce, instability, abstractness, distance } = run.martin(m);
+    const { ca, ce, instability, abstractness, distance } = run.martin(synthModules[idx]);
     return {
-      id: m.id, name: m.name, files: [m.file.path], loc,
+      id: m.id, name: m.name, files: [m.path], loc,
       metrics: { ca, ce, instability, abstractness, distance },
-      paradigmEvidence: evidence.get(m.id)!, activeParadigms: shown.get(m.id)!,
+      paradigmEvidence: m.evidence, activeParadigms: m.activeParadigms,
       health: { ...health, score: round(health.score, 1) },
     };
   });
   const projectScore = totalLoc > 0 ? total / totalLoc : 100;
   const projectCategories = categoryList.map((category) => score(config, Math.max(totalLoc, 1), findings.filter((f) => f.category === category), [category]).categories[0]);
 
-  const allTypes = p.allTypes();
-  const types = allTypes.map((t) => {
-    const metrics: Record<string, number | null> = {
-      lines: lineSpan(t.place),
-      memberCount: t.members.length + t.methods.filter((m) => m.kind !== "accessor").length,
-      methodCount: t.methods.filter((m) => m.kind === "method" || m.kind === "constructor").length,
-      blastRadius: graphs.radius.get(t.id) ?? 0,
-    };
-    if (t.kind === "class") {
-      metrics.dit = dit(p, t);
-      metrics.cbo = run.cbo(t);
-      metrics.lcom4 = lcom4(p, t);
-      metrics.wmc = wmc(t);
-      metrics.atfd = atfd(p, t);
-      metrics.tcc = tcc(p, t);
-    }
-    const entry: Record<string, unknown> = { id: t.id, name: t.name, module: t.module.id, kind: t.kind, isAbstract: t.isAbstract, location: t.place };
-    if (t.typeParameters.length > 0) entry.typeParameters = t.typeParameters;
-    const own = members(p, t);
-    if (own) entry.members = own;
-    const implicit = satisfies(p, t, allTypes);
-    if (implicit) entry.satisfies = implicit;
-    entry.metrics = metrics;
-    return entry;
-  });
+  const types = orderedModules
+    .flatMap((m) => m.types)
+    .sort((a, b) => ordinal(String(a.id), String(b.id)))
+    .map((entry) => {
+      const metrics = { ...(entry.metrics as Record<string, number | null>), blastRadius: graphs.radius.get(String(entry.id)) ?? 0 };
+      return { ...entry, metrics };
+    });
 
-  const functions = p.allFunctions().map((f) => {
-    const unit = f.owner ? f.owner.id : f.id;
-    const metrics: Record<string, number | null> = {
-      cyclomatic: cyclomatic(f), maxNesting: maxNesting(f), parameterCount: parameterCount(f), lines: lineSpan(f.place),
-      hofOrder: hofOrder(f), lambdaNesting: lambdaNesting(f), typeTests: testedTypes(p, f).length, blastRadius: graphs.radius.get(unit) ?? 0,
-      timeDegree: null, timeLogFactor: null, timeExponential: null, spaceDegree: null, allocationDepth: null, foreignMembers: null, ownMembers: null,
-      halsteadVolume: null, maintainabilityIndex: null,
-    };
-    const volume = halsteadVolume(f);
-    if (volume !== null) {
-      metrics.halsteadVolume = round(volume, 4);
-      metrics.maintainabilityIndex = round(maintainabilityIndex(f)!, 4);
-    }
-    const growth = estimates.get(f.id);
-    if (growth) {
-      metrics.timeExponential = growth.exponential ? 1 : 0;
-      if (!growth.exponential) {
-        metrics.timeDegree = growth.degree;
-        metrics.timeLogFactor = growth.log;
-      }
-      metrics.spaceDegree = spaceDegree(f, selfCalls(p, f).length);
-      metrics.allocationDepth = allocationDepth(f);
-    }
-    if (isInstanceMethod(f)) {
-      metrics.foreignMembers = mostUsedForeign(p, f).members.length;
-      metrics.ownMembers = memberUse(p, f).own.size;
-    }
-    const entry: Record<string, unknown> = { id: f.id, name: f.name, module: f.module.id };
-    if (f.owner) entry.type = f.owner.id;
-    entry.kind = f.kind;
-    entry.visibility = f.visibility;
-    entry.location = f.place;
-    entry.parameters = parameters(f);
-    const result = returnTypeName(f);
-    if (result) entry.returnTypeName = result;
-    if (f.isStatic) entry.isStatic = true;
-    if (f.isAbstract) entry.isAbstract = true;
-    entry.metrics = metrics;
-    return entry;
-  });
+  const functions = orderedModules
+    .flatMap((m) => m.functions)
+    .sort((a, b) => ordinal(String(a.id), String(b.id)))
+    .map((entry) => {
+      const unit = entry.type ? String(entry.type) : String(entry.id);
+      const metrics = { ...(entry.metrics as Record<string, number | null>), blastRadius: graphs.radius.get(unit) ?? 0 };
+      return { ...entry, metrics };
+    });
 
   const merged = new Map<string, Record<string, unknown>>();
-  for (const e of edges) {
+  for (const e of allEdges) {
     const phase = e.typeOnly ? "type-only" : "runtime";
     const key = `${e.from}\u0000${e.to}\u0000${e.kind}\u0000${phase}`;
     const seen = merged.get(key);
@@ -286,7 +491,7 @@ export function analyze(p: Project, options: Options): Result {
 
   const document: Record<string, unknown> = {
     schemaVersion: factsVersion,
-    analyzer: { name: analyzerName, version: analyzerVersion, language: p.language, semantic: true },
+    analyzer: { name: analyzerName, version: analyzerVersion, language, semantic: true },
     files, modules, types, functions, dependencies, cycles,
     health: { score: round(projectScore, 1), categories: projectCategories, explanation: [`Mean of ${modules.length} module score(s), weighted by lines of code (${totalLoc} total).`] },
     skippedRules: skips,
@@ -297,6 +502,11 @@ export function analyze(p: Project, options: Options): Result {
     document.checks = { sarifFile: options.sarif, resultCount: findings.length };
   }
   return { facts: JSON.stringify(document, null, 2) + "\n", partial };
+}
+
+/** Runs the detectors and builds facts; SARIF goes to the file named in the options. */
+export function analyze(p: Project, options: Options): Result {
+  return assembleResult(p.language, extractCachedModules(p, options), p.notes, options);
 }
 
 /** The first key of a rule whose template a text was made from (spec/l10n.md). */

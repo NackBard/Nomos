@@ -31,3 +31,14 @@ class Directives:
             if any(i == "*" or i.lower() == rule.lower() for i in ids):
                 return True
         return False
+
+    def to_json(self) -> dict:
+        return {"file": list(self.file), "lines": [[line, list(ids)] for line, ids in sorted(self.lines.items())]}
+
+    @classmethod
+    def from_json(cls, data: dict) -> "Directives":
+        d = cls()
+        d.file = list(data.get("file") or [])
+        for line, ids in data.get("lines") or []:
+            d.lines[int(line)] = list(ids)
+        return d

@@ -50,6 +50,9 @@ export const supported = [
   "FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP001", "OOP002", "OOP003", "OOP004", "OOP005", "PRN007", "SEC001", "SEC003", "STR002", "STR003",
 ];
 
+/** Rules whose findings depend on the whole project graph, all files' tokens or external coverage reports (D-071). */
+export const globalRules = new Set(["DSN001", "DSN002", "DSN003", "DSN006", "MNT003", "MNT004"]);
+
 /** State of one analysis shared by the detectors. */
 export class Run {
   findings: Finding[] = [];
@@ -58,21 +61,29 @@ export class Run {
   /** Module to its active and enabled paradigms. */
   active = new Map<string, Set<string>>();
   coverage?: Coverage;
+  /** Optional subset of module ids to emit findings for during incremental extraction (D-071). */
+  onlyModules?: ReadonlySet<string>;
   readonly p: Project;
   readonly config: Config;
   readonly edges: Edge[];
   readonly graphs: Graphs;
   readonly estimates: Map<string, Growth>;
 
-  constructor(p: Project, config: Config, edges: Edge[], graphs: Graphs, estimates: Map<string, Growth>) {
+  constructor(p: Project, config: Config, edges: Edge[], graphs: Graphs, estimates: Map<string, Growth>, onlyModules?: ReadonlySet<string>) {
     this.p = p;
     this.config = config;
     this.edges = edges;
     this.graphs = graphs;
     this.estimates = estimates;
+    this.onlyModules = onlyModules;
+  }
+
+  inScope(m: Module): boolean {
+    return !this.onlyModules || this.onlyModules.has(m.id);
   }
 
   applies(m: Module): boolean {
+    if (!this.inScope(m)) return false;
     return this.rule.paradigms.length === 0 || this.rule.paradigms.some((paradigm) => this.active.get(m.id)?.has(paradigm));
   }
 
@@ -506,6 +517,7 @@ export const detectors: Record<string, (r: Run) => void> = {
 
   SEC001(r) {
     for (const m of r.p.modules) {
+      if (!r.inScope(m)) continue;
       const sf = m.file.sf;
       const owner = (n: ts.Node): string => {
         for (let x: ts.Node | undefined = n; x; x = x.parent) {
@@ -528,6 +540,7 @@ export const detectors: Record<string, (r: Run) => void> = {
 
   SEC003(r) {
     for (const m of r.p.modules) {
+      if (!r.inScope(m)) continue;
       for (const f of moduleFunctions(m)) {
         const inner = new Set<ts.Node>();
         walkBody(f, (n) => {
@@ -608,19 +621,29 @@ function walk(node: ts.Node, visit: (n: ts.Node) => boolean | void): void {
   go(node);
 }
 
-/** Tokens with identifiers and literals replaced by placeholders, import lines left out (spec/metrics.md). */
-function normalized(file: SourceInfo, ids: Map<string, number>): { id: number; line: number }[] {
-  const list: { id: number; line: number }[] = [];
+/** Pre-normalized token list of one file for MNT003 and incremental cache (spec/metrics.md). */
+export function normalizeFileTokens(file: SourceInfo): { text: string; line: number }[] {
+  const list: { text: string; line: number }[] = [];
   for (const t of file.tokens) {
     if (file.importLines.has(t.line)) continue;
     let text = t.text;
     if (t.kind === ts.SyntaxKind.Identifier || t.kind === ts.SyntaxKind.PrivateIdentifier) text = "$id";
     else if (t.kind >= ts.SyntaxKind.FirstLiteralToken && t.kind <= ts.SyntaxKind.LastTemplateToken) text = "$lit";
     else if (t.kind === ts.SyntaxKind.JsxText) text = "$lit";
-    let id = ids.get(text);
+    list.push({ text, line: t.line });
+  }
+  return list;
+}
+
+/** Tokens with identifiers and literals replaced by placeholders, import lines left out (spec/metrics.md). */
+function normalized(file: SourceInfo, ids: Map<string, number>): { id: number; line: number }[] {
+  const source = file.normalizedTokens ?? normalizeFileTokens(file);
+  const list: { id: number; line: number }[] = [];
+  for (const t of source) {
+    let id = ids.get(t.text);
     if (id === undefined) {
       id = ids.size + 1;
-      ids.set(text, id);
+      ids.set(t.text, id);
     }
     list.push({ id, line: t.line });
   }

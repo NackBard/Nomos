@@ -1,9 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:nomos:contracts:1.2.0:manifest",
+  "$id": "urn:nomos:contracts:1.3.0:manifest",
   "title": "Analyzer manifest",
-  "description": "Output of `<analyzer> manifest`. Contract version 1.2.0. Changing this file requires a schemaVersion bump and a record in docs/DECISIONS.md.",
-  "x-contractVersion": "1.2.0",
+  "description": "Output of `<analyzer> manifest`. Contract version 1.3.0. Changing this file requires a schemaVersion bump and a record in docs/DECISIONS.md.",
+  "x-contractVersion": "1.3.0",
   "type": "object",
   "required": ["name", "language", "version", "schemaVersion", "paradigms", "capabilities", "rules"],
   "additionalProperties": false,
@@ -11,7 +11,7 @@
     "name": { "type": "string", "minLength": 1, "description": "Analyzer name, e.g. nomos-csharp." },
     "language": { "$ref": "#/$defs/languageId", "description": "Language this analyzer handles." },
     "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.-]+)?$", "description": "Analyzer build version (semver)." },
-    "schemaVersion": { "enum": ["1.0.0", "1.1.0", "1.2.0"], "description": "Version of the contracts this analyzer speaks. Must equal x-contractVersion of the schemas it was built for." },
+    "schemaVersion": { "enum": ["1.0.0", "1.1.0", "1.2.0", "1.3.0"], "description": "Version of the contracts this analyzer speaks. Must equal x-contractVersion of the schemas it was built for." },
     "paradigms": {
       "type": "array",
       "uniqueItems": true,
@@ -33,7 +33,8 @@
         "semantic": { "type": "boolean", "description": "True when the analyzer resolves symbols with the language's own semantic model. False means names only." },
         "supportedRules": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/ruleId" }, "description": "Rule IDs this analyzer implements detectors for. Must equal the set of ids in `rules`." },
         "partialAnalysis": { "type": "boolean", "default": false, "description": "True when `analyze --files` produces correct facts for the listed files without the rest of the project." },
-        "sarif": { "type": "boolean", "default": true, "description": "True when `analyze --sarif <file>` is supported." }
+        "sarif": { "type": "boolean", "default": true, "description": "True when `analyze --sarif <file>` is supported." },
+        "incremental": { "type": "boolean", "default": false, "description": "True when `analyze` accepts `--cache <dir>` and optional `--changed <list>` to reuse cached per-file/per-module work while producing full facts and SARIF byte-identical to a clean run. Added in 1.3.0." }
       }
     },
     "rules": {

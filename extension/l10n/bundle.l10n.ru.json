@@ -222,5 +222,7 @@
   "This file is not part of the last analysis.": "Этот файл не входит в последний анализ.",
   "stale": "устарел",
   "{0}: findings {1}, LOC {2}, cycles {3}": "{0}: находок {1}, строк {2}, циклов {3}",
-  "Files changed since the last analysis. Click to analyze again.": "Файлы изменены после последнего анализа. Щёлкните, чтобы обновить."
+  "Files changed since the last analysis. Click to analyze again.": "Файлы изменены после последнего анализа. Щёлкните, чтобы обновить.",
+  "Files changed since the last analysis ({0}). Click to update changed languages.": "Файлы изменены после последнего анализа ({0}). Щёлкните, чтобы обновить затронутые языки.",
+  "Nomos: updating {0}": "Nomos: обновление {0}"
 }

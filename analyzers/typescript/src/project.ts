@@ -19,6 +19,17 @@ export interface Place { file: string; startLine: number; startColumn: number; e
 /** A lexical token of a file; comments are not tokens. */
 export interface Token { line: number; kind: ts.SyntaxKind; text: string }
 
+/** One discovered source file before loading a TypeScript Program. */
+export interface DiscoveredFile { full: string; rel: string; moduleId: string; config: string }
+
+export interface DiscoveredProject {
+  files: DiscoveredFile[];
+  configs: string[];
+  groups: Map<string, DiscoveredFile[]>;
+  byRel: Map<string, DiscoveredFile>;
+  moduleIds: Map<string, string>;
+}
+
 /** One analyzed source file: a module of its own (D-055). */
 export interface SourceInfo {
   path: string;
@@ -34,6 +45,8 @@ export interface SourceInfo {
   options: ts.CompilerOptions;
   module: Module;
   broken: boolean;
+  /** Pre-normalized tokens for MNT003 when restored from incremental cache (D-071). */
+  normalizedTokens?: { text: string; line: number }[];
 }
 
 export interface ImportRef { target: string; external: boolean; stdlib: boolean; typeOnly: boolean; place: Place }
@@ -225,8 +238,8 @@ export class Project {
     return candidate;
   }
 
-  /** Lists the files of the language under the root, groups them by their nearest config and builds one program per group. */
-  load(include: string[], exclude: string[]): void {
+  /** Lists the files of the language under the root, computes their module ids and groups them by nearest tsconfig/jsconfig. */
+  discover(include: string[], exclude: string[]): DiscoveredProject {
     const own = new Set(extensions[this.language]);
     const found: string[] = [];
     const walk = (dir: string) => {
@@ -241,9 +254,7 @@ export class Project {
       }
     };
     walk(this.root);
-    for (const file of found) this.analyzed.add(path.resolve(file));
 
-    const groups = new Map<string, string[]>();
     const nearest = new Map<string, string>();
     const configOf = (dir: string): string => {
       const known = nearest.get(dir);
@@ -263,23 +274,79 @@ export class Project {
       nearest.set(dir, result);
       return result;
     };
-    for (const file of found) {
-      const config = configOf(path.dirname(file));
-      groups.set(config, [...(groups.get(config) ?? []), file]);
-    }
 
+    const sortedRels = found.map((full) => ({ full, rel: this.relative(full) })).sort((a, b) => ordinal(a.rel, b.rel));
+    const moduleIds = this.moduleIds(sortedRels.map((x) => x.rel));
+    const files: DiscoveredFile[] = [];
+    const groups = new Map<string, DiscoveredFile[]>();
+    const byRel = new Map<string, DiscoveredFile>();
+    for (const { full, rel } of sortedRels) {
+      const config = configOf(path.dirname(full));
+      const item: DiscoveredFile = { full, rel, moduleId: moduleIds.get(rel)!, config };
+      files.push(item);
+      byRel.set(rel, item);
+      groups.set(config, [...(groups.get(config) ?? []), item]);
+    }
+    const configs = [...groups.keys()].sort(ordinal);
+    return { files, configs, groups, byRel, moduleIds };
+  }
+
+  /** Reads every config note once across all discovered tsconfig/jsconfig groups. */
+  collectConfigNotes(discovered: DiscoveredProject): { level: string; message: string; file?: string; code: string }[] {
+    const saved = this.notes;
+    this.notes = [];
+    for (const config of discovered.configs) this.optionsOf(config);
+    const notes = this.notes;
+    this.notes = saved;
+    return notes;
+  }
+
+  /** Lists the files of the language under the root, groups them by their nearest config and builds one program per group. */
+  load(include: string[], exclude: string[]): void {
+    const discovered = this.discover(include, exclude);
+    for (const item of discovered.files) this.analyzed.add(path.resolve(item.full));
     const sources: { sf: ts.SourceFile; program: ts.Program; options: ts.CompilerOptions }[] = [];
-    for (const config of [...groups.keys()].sort(ordinal)) {
+    for (const config of discovered.configs) {
       const options = { ...this.optionsOf(config), noEmit: true, allowJs: true, skipLibCheck: true };
-      const program = ts.createProgram({ rootNames: groups.get(config)!, options });
-      for (const file of groups.get(config)!) {
-        const sf = program.getSourceFile(file);
+      const group = discovered.groups.get(config)!;
+      const program = ts.createProgram({ rootNames: group.map((x) => x.full), options });
+      for (const item of group) {
+        const sf = program.getSourceFile(item.full);
         if (sf) sources.push({ sf, program, options });
       }
     }
     sources.sort((a, b) => ordinal(this.relative(a.sf.fileName), this.relative(b.sf.fileName)));
-    const moduleIds = this.moduleIds(sources.map((s) => this.relative(s.sf.fileName)));
-    for (const { sf, program, options } of sources) this.addFile(sf, program, options, moduleIds.get(this.relative(sf.fileName))!);
+    for (const { sf, program, options } of sources) this.addFile(sf, program, options, discovered.moduleIds.get(this.relative(sf.fileName))!);
+    for (const m of this.modules) this.declareModule(m);
+  }
+
+  /**
+   * Loads only the target files (and any extra files such as interface providers for `satisfies`), plus the project files
+   * TypeScript automatically loads as their transitive imports. `this.analyzed` and `moduleIds` still reflect the full root
+   * so symbols, external checks and module ids match a full load byte for byte (D-071).
+   */
+  loadSubset(discovered: DiscoveredProject, targetRels: ReadonlySet<string>, extraRels: ReadonlySet<string>): void {
+    for (const item of discovered.files) this.analyzed.add(path.resolve(item.full));
+    const wanted = new Set<string>([...targetRels, ...extraRels]);
+    const loadedByRel = new Map<string, { sf: ts.SourceFile; program: ts.Program; options: ts.CompilerOptions }>();
+    for (const config of discovered.configs) {
+      const group = discovered.groups.get(config)!;
+      const rootItems = group.filter((item) => wanted.has(item.rel));
+      if (rootItems.length === 0) continue;
+      const options = { ...this.optionsOf(config), noEmit: true, allowJs: true, skipLibCheck: true };
+      const program = ts.createProgram({ rootNames: rootItems.map((x) => x.full), options });
+      for (const sf of program.getSourceFiles()) {
+        if (!this.isAnalyzed(sf)) continue;
+        const rel = this.relative(sf.fileName);
+        const owner = discovered.byRel.get(rel);
+        // Prefer the program of the file's own tsconfig group when a file is also imported from another group.
+        if (!loadedByRel.has(rel) || owner?.config === config) {
+          loadedByRel.set(rel, { sf, program, options });
+        }
+      }
+    }
+    const sources = [...loadedByRel.entries()].sort(([a], [b]) => ordinal(a, b)).map(([, v]) => v);
+    for (const { sf, program, options } of sources) this.addFile(sf, program, options, discovered.moduleIds.get(this.relative(sf.fileName))!);
     for (const m of this.modules) this.declareModule(m);
   }
 

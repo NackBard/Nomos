@@ -12,7 +12,7 @@
 
 2. **Создайте `analyzers/<язык>/`** с исполняемой точкой входа, поддерживающей:
    - `manifest` — печатает manifest (`contracts/manifest.schema.json`);
-   - `analyze --root <путь> [--files <список>] [--sarif <файл>] [--config <nomos.json>] [--rules <ids>]` — печатает facts (`contracts/facts.schema.json`).
+   - `analyze --root <путь> [--files <список>] [--sarif <файл>] [--config <nomos.json>] [--rules <ids>] [--cache <папка>] [--changed <список>]` — печатает facts (`contracts/facts.schema.json`). `--cache` и `--changed` необязательны и передаются только при `capabilities.incremental: true` в manifest (контракт 1.3.0, D-071).
    Коды возврата — в `docs/ARCHITECTURE.md`.
 
 3. **Определите модуль языка.** Для C# это namespace, для Python — пакет или файл, для TypeScript — файл или каталог. Решение записывается в `docs/DECISIONS.md`: от него зависят Ca, Ce и циклы.

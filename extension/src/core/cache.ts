@@ -7,6 +7,8 @@ import type { AnalysisRun } from "./model";
 export interface WorkspaceSnapshot {
   version: 1;
   runs: AnalysisRun[];
+  /** Optional manifest file globs keyed by `${language}\0${resolvedRoot}`, used for incremental matching after restart (Stage 23.3). */
+  fileGlobs?: Record<string, string[]>;
 }
 
 export interface RunDelta {
@@ -32,22 +34,27 @@ export function snapshotPath(storage: string, folders: readonly string[]): strin
   return path.join(storage, "snapshots", `${hash}.json`);
 }
 
-export function saveSnapshot(file: string, runs: AnalysisRun[]): void {
+export function saveSnapshot(file: string, runs: AnalysisRun[], fileGlobs?: Record<string, string[]>): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const payload: WorkspaceSnapshot = { version: 1, runs };
+  const payload: WorkspaceSnapshot = fileGlobs && Object.keys(fileGlobs).length > 0 ? { version: 1, runs, fileGlobs } : { version: 1, runs };
   fs.writeFileSync(file, JSON.stringify(payload), "utf8");
 }
 
-/** Returns cached runs when the snapshot exists and matches version 1; otherwise undefined. */
-export function loadSnapshot(file: string): AnalysisRun[] | undefined {
+/** Returns cached runs and optional file globs when the snapshot exists and matches version 1; otherwise undefined. */
+export function loadSnapshotData(file: string): { runs: AnalysisRun[]; fileGlobs?: Record<string, string[]> } | undefined {
   if (!fs.existsSync(file)) return undefined;
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<WorkspaceSnapshot>;
     if (parsed.version !== 1 || !Array.isArray(parsed.runs)) return undefined;
-    return parsed.runs;
+    return { runs: parsed.runs, fileGlobs: parsed.fileGlobs };
   } catch {
     return undefined;
   }
+}
+
+/** Returns cached runs when the snapshot exists and matches version 1; otherwise undefined. */
+export function loadSnapshot(file: string): AnalysisRun[] | undefined {
+  return loadSnapshotData(file)?.runs;
 }
 
 function runKey(run: AnalysisRun): string {

@@ -2,6 +2,7 @@
 // SARIF to the file named by --sarif, messages for people to stderr. One program serves two registry entries; the
 // language comes first: `main.js [--language javascript] manifest | analyze …` (D-055).
 import fs from "node:fs";
+import { analyzeWithCache, parseChangedList } from "./cache.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 import { analyze, analyzerName, manifest } from "./facts.ts";
 import { Project, extensions } from "./project.ts";
@@ -14,7 +15,7 @@ const badInput = 3;
 const partial = 4;
 
 function usage(message: string): number {
-  process.stderr.write(`${message}\nUsage: ${analyzerName} [--language typescript|javascript] manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>]\n`);
+  process.stderr.write(`${message}\nUsage: ${analyzerName} [--language typescript|javascript] manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>] [--cache <dir>] [--changed <list>]\n`);
   return usageError;
 }
 
@@ -22,7 +23,7 @@ function runAnalyze(language: string, args: string[]): number {
   const values: Record<string, string> = {};
   for (let i = 0; i < args.length; i += 2) {
     if (i + 1 >= args.length) return usage(`Missing value for ${args[i]}`);
-    if (!["--root", "--sarif", "--config", "--rules", "--files"].includes(args[i])) return usage(`Unknown option: ${args[i]}`);
+    if (!["--root", "--sarif", "--config", "--rules", "--files", "--cache", "--changed"].includes(args[i])) return usage(`Unknown option: ${args[i]}`);
     values[args[i]] = args[i + 1]; // --files is ignored: this analyzer always reads the whole root (partialAnalysis = false)
   }
   const root = values["--root"];
@@ -47,12 +48,18 @@ function runAnalyze(language: string, args: string[]): number {
       selected.add(id);
     }
   }
-  const { include, exclude } = config.scope();
-  const project = new Project(root, language);
-  project.load(include, exclude);
-  // A folder without files of this language is an empty analysis, not an error: the extension picks analyzers by a
-  // glob that also matches files in node_modules and build output (D-055).
-  const result = analyze(project, { root, sarif: values["--sarif"], selected, config });
+  const options = { root, sarif: values["--sarif"], selected, config };
+  let result;
+  if (values["--cache"]) {
+    result = analyzeWithCache(root, language, options, values["--cache"], parseChangedList(values["--changed"]));
+  } else {
+    const { include, exclude } = config.scope();
+    const project = new Project(root, language);
+    project.load(include, exclude);
+    // A folder without files of this language is an empty analysis, not an error: the extension picks analyzers by a
+    // glob that also matches files in node_modules and build output (D-055).
+    result = analyze(project, options);
+  }
   process.stdout.write(result.facts);
   return result.partial ? partial : success; // findings never change the exit code, only an incomplete result does
 }

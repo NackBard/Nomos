@@ -64,6 +64,7 @@ class SourceFile:
     line_texts: list
     comment_lines: set = field(default_factory=set)
     module: "Module" = None
+    normalized_tokens: list | None = None
 
 
 @dataclass(eq=False)
@@ -407,7 +408,7 @@ class Project:
     def relative(self, full: str) -> str:
         return os.path.relpath(full, self.root).replace(os.sep, "/")
 
-    def load(self, include: list, exclude: list) -> None:
+    def discover(self, include: list, exclude: list) -> dict:
         found = []
 
         def walk(folder: str) -> None:
@@ -428,11 +429,69 @@ class Project:
 
         walk(self.root)
         found.sort(key=self.relative)
-        ids = self._module_ids([self.relative(f) for f in found])
-        for full in found:
-            self._add_file(full, ids[self.relative(full)])
+        rels = [self.relative(f) for f in found]
+        ids = self._module_ids(rels)
+        files = [{"full": full, "rel": rel, "module_id": ids[rel]} for full, rel in zip(found, rels)]
+        return {
+            "files": files,
+            "by_rel": {item["rel"]: item for item in files},
+            "by_module_id": {item["module_id"]: item for item in files},
+        }
+
+    def load(self, include: list, exclude: list) -> None:
+        discovered = self.discover(include, exclude)
+        for item in discovered["files"]:
+            self._add_file(item["full"], item["module_id"])
         for m in self.modules:
             self._declare_module(m)
+        from .resolve import Resolver
+
+        self._resolver = Resolver(self)
+        self._resolver.link()
+
+    def load_subset(self, discovered: dict, target_rels: set, extra_rels: set) -> None:
+        """Loads target_rels, extra_rels and their transitive project imports so name resolution matches a full load (D-071)."""
+        by_rel = discovered["by_rel"]
+        by_mod = discovered["by_module_id"]
+        loaded_rels = set()
+        queue = [rel for rel in sorted(target_rels | extra_rels) if rel in by_rel]
+        while queue:
+            rel = queue.pop(0)
+            if rel in loaded_rels:
+                continue
+            loaded_rels.add(rel)
+            item = by_rel[rel]
+            self._add_file(item["full"], item["module_id"])
+            m = self.by_id[item["module_id"]]
+            self._declare_module(m)
+            # Follow parent packages and imported project modules transitively so Resolver sees exact targets.
+            candidates = []
+            parts = m.id.split(".")
+            for i in range(1, len(parts)):
+                candidates.append(".".join(parts[:i]))
+            for ref in m.imports + m.dynamic_imports:
+                base = ref.name
+                if base:
+                    candidates.append(base)
+                    bparts = base.split(".")
+                    for i in range(1, len(bparts)):
+                        candidates.append(".".join(bparts[:i]))
+                    for imported in ref.imported:
+                        if imported and imported != "*":
+                            candidates.append(f"{base}.{imported}")
+                else:
+                    for imported in ref.imported:
+                        if imported and imported != "*":
+                            candidates.append(imported)
+            for mod_id in candidates:
+                dep = by_mod.get(mod_id)
+                if dep and dep["rel"] not in loaded_rels:
+                    queue.append(dep["rel"])
+
+        # Keep files and modules in deterministic relative-path order.
+        order = {item["rel"]: idx for idx, item in enumerate(discovered["files"])}
+        self.files.sort(key=lambda f: order.get(f.path, 0))
+        self.modules.sort(key=lambda m: order.get(m.file.path, 0))
         from .resolve import Resolver
 
         self._resolver = Resolver(self)

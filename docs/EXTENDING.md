@@ -12,7 +12,7 @@ An earlier version of this document described extending the .NET core through `[
 
 2. **Create `analyzers/<language>/`** with an executable entry point that supports:
    - `manifest` — prints the manifest (`contracts/manifest.schema.json`);
-   - `analyze --root <path> [--files <list>] [--sarif <file>] [--config <nomos.json>] [--rules <ids>]` — prints facts (`contracts/facts.schema.json`).
+   - `analyze --root <path> [--files <list>] [--sarif <file>] [--config <nomos.json>] [--rules <ids>] [--cache <dir>] [--changed <list>]` — prints facts (`contracts/facts.schema.json`). `--cache` and `--changed` are optional and only used when the manifest sets `capabilities.incremental: true` (contract 1.3.0, D-071).
    The exit codes are in [ARCHITECTURE](ARCHITECTURE.md#exit-codes).
 
 3. **Define the language's module.** For C# it is a namespace, for Python a package or a file, for TypeScript a file or a folder. The choice is recorded as a decision: Ca, Ce and cycles depend on it.

@@ -60,6 +60,12 @@
         "category": "Nomos"
       },
       {
+        "command": "nomos.analyzeChanged",
+        "title": "%command.analyzeChanged%",
+        "icon": "$(sync)",
+        "category": "Nomos"
+      },
+      {
         "command": "nomos.showGraph",
         "title": "%command.showGraph%",
         "icon": "$(type-hierarchy)",
