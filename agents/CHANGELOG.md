@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Synced release version with Nomos 0.1.4 and refreshed package descriptions.
+
 ## 0.1.3
 
 - **Nomos Architecture** (`@nomos-arch`, command `Nomos: Agent: Architecture and Dependencies`, MCP prompt `architecture`): inspects dependency cycles, module stability (`I`/`A`/`D`), type coupling/cohesion (`CBO`/`LCOM4`) and recent deltas.

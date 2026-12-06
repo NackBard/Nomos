@@ -2,6 +2,13 @@
 
 The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are released together with the core and carry the same version.
 
+## 0.1.4
+
+- **Built-in Score dashboards (D-072)**: Nomos Score is now integrated directly into the core extension — system and module dashboards, key bottlenecks, Martin's main sequence, percolation and blast radius work out of the box, with double-click from the dependency graph and direct links to exact problem lines in code.
+- **New Inspector side panel**: replaces the old plain trees with an interactive WebviewView featuring a current-file card, cycle banner, quick actions, `This file` / `All findings` tabs, live search, pill filters and expandable explanations.
+- **Refreshed dependency graph**: subtle grid canvas, translucent toolbar with live node search, softer shadows and smooth hover transitions.
+- **Clearer package descriptions** for the core, all 7 language packs and Nomos Agents.
+
 ## 0.1.3
 
 - **Directed layered dependency graph**: modules and types are laid out by dependency direction (`nomos.graph.direction`: `top-down` or `left-right`) with cycle grouping and entry-point markers.

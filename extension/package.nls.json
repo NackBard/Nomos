@@ -1,9 +1,12 @@
 {
-  "description": "Code metrics, interactive dependency graphs, class diagrams, and heuristic insights for your workspace — clear facts without verdicts.",
+  "description": "Architecture & code inspection for VS Code: interactive dependency graphs, UML diagrams, Score dashboards with bottlenecks and cycles, and direct jump to problem code — clear facts without verdicts.",
   "untrustedWorkspaces": "Nomos runs the analyzer commands of nomos.json and programs found through workspace settings; it works only in a trusted folder.",
   "command.analyze": "Analyze Workspace",
   "command.analyzeChanged": "Analyze Changed Languages",
   "command.showGraph": "Show Dependency Graph",
+  "command.showScore": "Show Score Dashboard",
+  "command.openScoreWindow": "Open Score Dashboard in New Window",
+  "command.inspectScore": "Score: Module Dashboard",
   "command.openGraphWindow": "Open Dependency Graph in New Window",
   "command.choosePractices": "Choose Practices",
   "command.exportClassDiagram": "Export Class Diagram",

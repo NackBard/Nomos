@@ -23,6 +23,8 @@ import { openGraphWindow, refreshGraph, revealModuleInGraph, showGraph } from ".
 import { showSettingsMenu } from "./ui/settingsMenu";
 import { interfaceTranslator } from "./ui/translate";
 import { SidebarViewProvider } from "./ui/sidebarView";
+import { ScorePanel } from "./score/panel";
+import type { ScoreInspectTarget } from "./score/panel";
 import { ParadigmsTree, locationOf } from "./ui/trees";
 import type { ModuleRef, TreeTexts } from "./ui/trees";
 
@@ -157,6 +159,15 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   /** Whether an analysis has run, so that a change of extensions before it starts nothing. */
   let analyzed = false;
   const t = interfaceTranslator();
+  const scorePanel = new ScorePanel({
+    extensionUri: context.extensionUri,
+    locale: localeOf(vscode.env.language),
+    t,
+    runs: () => runs,
+    previousRuns: () => previousRuns,
+    analyze: analyzeAll,
+    revealInGraph: async (target) => { await vscode.commands.executeCommand("nomos.revealInGraph", target); },
+  });
   const texts: TreeTexts = { t, rules, unchosen: (run, ruleId) => unchosenPractices(catalog, folderPractices(run.root), ruleId, t) };
   /** Practices per analyzed folder, for the status bar tooltip. */
   let practiceLines: string[] = [];
@@ -311,12 +322,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   }
 
   function refreshCurrentFile(): void {
-    const scoreCmd = scoreInspector();
-    void vscode.commands.executeCommand("setContext", "nomos.hasScore", scoreCmd !== undefined);
+    void vscode.commands.executeCommand("setContext", "nomos.hasScore", true);
     const active = vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor.document.uri.fsPath : undefined;
     const hasFileModule = Boolean(active && fileContext(runs, (root) => path.relative(root, active))?.module);
     void vscode.commands.executeCommand("setContext", "nomos.hasFileModule", hasFileModule);
-    sidebar.update(runs, active, lastDeltas, stale, scoreCmd !== undefined, t);
+    sidebar.update(runs, active, lastDeltas, stale, true, t);
   }
 
   function refreshFindingsView(): void {
@@ -416,6 +426,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     paradigms.update(runs, texts);
     lenses.refresh();
     refreshGraph();
+    scorePanel.refresh();
     updateStatus(planned);
   }
 
@@ -714,6 +725,9 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     vscode.commands.registerCommand("nomos.analyzeChanged", analyzeIncremental),
     vscode.commands.registerCommand("nomos.showGraph", () => showGraph(context, () => runs)),
     vscode.commands.registerCommand("nomos.openGraphWindow", () => openGraphWindow(context, () => runs)),
+    vscode.commands.registerCommand("nomos.showScore", () => scorePanel.showSystem()),
+    vscode.commands.registerCommand("nomos.openScoreWindow", () => scorePanel.openWindow()),
+    vscode.commands.registerCommand("nomos.inspectScore", (target?: ScoreInspectTarget) => scorePanel.inspect(target)),
     vscode.commands.registerCommand("nomos.choosePractices", choosePractices),
     vscode.commands.registerCommand("nomos.settings", () => showSettingsMenu(context.extension.id)),
     vscode.commands.registerCommand("nomos.exportClassDiagram", (target?: DiagramTarget) => exportClassDiagram(runs, target)),
@@ -736,8 +750,13 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     }),
     vscode.commands.registerCommand("nomos.openModuleScore", async (arg?: unknown) => {
       const ref = extractModuleRef(arg);
+      if (!ref) return;
       const command = scoreInspector();
-      if (ref && command) await vscode.commands.executeCommand(command, { language: ref.language, root: ref.root, role: "module", id: ref.module });
+      if (command && command !== "nomos.inspectScore") {
+        await vscode.commands.executeCommand(command, { language: ref.language, root: ref.root, role: "module", id: ref.module });
+      } else {
+        await scorePanel.inspect({ language: ref.language, root: ref.root, role: "module", id: ref.module });
+      }
     }),
     // A language pack installed, removed, enabled or disabled changes what can run (D-062).
     vscode.extensions.onDidChange(() => {

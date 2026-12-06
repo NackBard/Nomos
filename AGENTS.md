@@ -7,7 +7,7 @@ Nomos — статический осмотр кода: статистика и 
 - Порядок работ — `docs/ROADMAP.md`, сделанное — `docs/roadmap-done.md`.
 - Решения — `docs/decisions/D-0xx.md`, список и открытые вопросы — `docs/DECISIONS.md`. Новое решение — новый файл и строка в списке.
 - Агенты и MCP-сервер — `agents/` (D-063): `npm test` там; ядро даёт им `NomosApi.onDidAnalyze`.
-- Баллы и панели — `score/` (D-065, формулы `spec/score.md`): единственное место, где есть баллы-оценки; ядро, анализаторы и `ci` их не знают. Двойной щелчок графа ядро отдаёт команде из `nomos.inspect.command` в `package.json` расширения.
+- Баллы и панели — `extension/src/score/` (D-065, D-072, формулы `spec/score.md`): встроены в основное расширение; анализаторы и `ci` о баллах не знают. Двойной щелчок графа ядро отдаёт команде из `nomos.inspect.command` в `package.json` расширения (по умолчанию встроенный `nomos.inspectScore`).
 - Подробности конкретного анализатора или расширения — `AGENTS.md` в его папке; читать только ту папку, где ведётся работа.
 - Архитектура — `docs/ARCHITECTURE.ru.md`, добавить язык — `docs/EXTENDING.ru.md`, перевод — `docs/TRANSLATING.md` (D-067), каталог правил — `docs/ANALYZERS.ru.md` (генерируется).
 - Публичные документы (D-068): `README`, `ARCHITECTURE`, `EXTENDING`, `conformance/README` — английский файл и русский `.ru.md` рядом; правка одного — правка обоих.

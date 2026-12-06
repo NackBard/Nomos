@@ -1,8 +1,8 @@
 # Nomos
 
-**Statistics and observations about your code, without verdicts.**
+**Architecture & code inspection for VS Code: dependency graphs, UML class diagrams, built-in Score dashboards, and heuristic observations without verdicts.**
 
-Nomos reads your project with each language's own tools and shows what it finds: metrics per function, type and module, a dependency graph, class diagrams, the paradigms each module uses and heuristic findings. Every finding states how confident it is and why it was raised. There are no grades to earn, no thresholds to pass and no builds to fail: the numbers are a starting point for your own reading of the code.
+Nomos analyzes your workspace with native tools for each language and gives you a clear map of your codebase: an interactive Inspector side panel, directed dependency graphs, UML class diagrams, built-in **Score dashboards** (stability, maintainability, cycles, Martin's main sequence, percolation, and key bottlenecks with direct jump to code), active paradigms per module, and heuristic findings with confidence and explanations. There are no build-blocking gates or verdicts: the numbers are a starting point for your own engineering decisions.
 
 ![The dependency graph of modules, drawn by Nomos on its own TypeScript code](https://raw.githubusercontent.com/NackBard/Nomos/main/docs/images/graph-modules.png)
 
@@ -18,10 +18,11 @@ No configuration is needed: without a `nomos.json`, every installed analyzer run
 
 | | |
 |---|---|
-| 🔎 **Findings** | In the side bar, grouped by module, and as faint hints in the editor. `nomos.diagnostics` turns them into underlines in the Problems panel or hides them. |
+| 🔎 **Inspector & Findings** | Interactive side panel with a live card for the active file, tabs for current file / all findings, instant search, pill filters, before/after deltas, and direct jump to code. |
+| 📊 **Built-in Score Dashboards** | System and module dashboards: key problems with direct links to code lines, Martin's main sequence, percolation, blast radius, and high-impact hubs. Double-click any node on the graph to open its module dashboard. |
 | 📏 **Metrics above the code** | Size, complexity and coupling above declarations (CodeLens). |
-| 🕸️ **Dependency graph** | Modules by dependency depth; click one to see its types, a line to see what it joins. Links of several kinds form bundles that open in place. |
-| 🧩 **Class diagrams** | UML classes of the selected module with their members and relations, exportable. |
+| 🕸️ **Dependency graph** | Directed layered graph (`top-down` or `left-right`) with live node search, cycle highlighting, compact bundles, and UML class diagrams. |
+| 🧩 **Class diagrams** | UML classes of the selected module with their members and relations, exportable to PlantUML and Mermaid. |
 | 🧭 **Paradigms** | The paradigms each module uses, with evidence, and the rules skipped where a paradigm is absent, each with its reason. |
 
 ![A UML class diagram of one module](https://raw.githubusercontent.com/NackBard/Nomos/main/docs/images/class-diagram.png)

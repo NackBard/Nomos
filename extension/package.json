@@ -2,7 +2,7 @@
   "name": "nomos",
   "displayName": "Nomos",
   "description": "%description%",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "honestarchitector",
   "repository": {
     "type": "git",
@@ -69,6 +69,23 @@
         "command": "nomos.showGraph",
         "title": "%command.showGraph%",
         "icon": "$(type-hierarchy)",
+        "category": "Nomos"
+      },
+      {
+        "command": "nomos.showScore",
+        "title": "%command.showScore%",
+        "icon": "$(dashboard)",
+        "category": "Nomos"
+      },
+      {
+        "command": "nomos.openScoreWindow",
+        "title": "%command.openScoreWindow%",
+        "icon": "$(empty-window)",
+        "category": "Nomos"
+      },
+      {
+        "command": "nomos.inspectScore",
+        "title": "%command.inspectScore%",
         "category": "Nomos"
       },
       {
@@ -156,6 +173,11 @@
           "group": "navigation"
         },
         {
+          "command": "nomos.showScore",
+          "when": "view == nomos.sidebar",
+          "group": "navigation"
+        },
+        {
           "command": "nomos.choosePractices",
           "when": "view == nomos.sidebar",
           "group": "navigation"
@@ -192,6 +214,11 @@
         {
           "command": "nomos.exportClassDiagram",
           "when": "activeWebviewPanelId == nomos.graph",
+          "group": "navigation"
+        },
+        {
+          "command": "nomos.openScoreWindow",
+          "when": "activeWebviewPanelId == nomos.scoreDashboard",
           "group": "navigation"
         }
       ],
@@ -279,6 +306,11 @@
     "@types/vscode": "1.90.0",
     "@vscode/vsce": "4.0.0",
     "typescript": "5.9.2"
+  },
+  "nomos": {
+    "inspect": {
+      "command": "nomos.inspectScore"
+    }
   },
   "l10n": "./l10n"
 }
