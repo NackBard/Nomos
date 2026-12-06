@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0
+## 0.1.3
 
 - **Nomos Architecture** (`@nomos-arch`, command `Nomos: Agent: Architecture and Dependencies`, MCP prompt `architecture`): inspects dependency cycles, module stability (`I`/`A`/`D`), type coupling/cohesion (`CBO`/`LCOM4`) and recent deltas.
 - **New MCP tools**: `nomos_dependencies` (with transitive blast radius), `nomos_cycles`, `nomos_types`, `nomos_diff` (added/resolved findings against the previous run), plus extended filters (`module`, `category`, `level`, `confidence`) in `nomos_findings`.

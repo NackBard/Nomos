@@ -2,6 +2,13 @@
 
 The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are released together with the core and carry the same version.
 
+## 0.1.3
+
+- **Directed layered dependency graph**: modules and types are laid out by dependency direction (`nomos.graph.direction`: `top-down` or `left-right`) with cycle grouping and entry-point markers.
+- **Side bar rework**: dedicated **Current file** panel alongside **Findings** with level/confidence/grouping filters and unified graph navigation (`nomos.revealInGraph`).
+- **Workspace snapshot cache & before/after deltas**: previous results load immediately on reopen and show added/resolved findings after reanalysis.
+- **Soft incremental analysis (`manifest 1.3.0`)**: `nomos.analyzeChanged` refreshes only modified languages, and all 8 language analyzers support `--cache` and `--changed` with byte-identical output.
+
 ## 0.1.2
 
 - **Nothing runs by itself.** Opening the Nomos side bar no longer starts an analysis or opens the graph; **Analyze** and the graph button do. An empty side bar says so and offers the analysis.

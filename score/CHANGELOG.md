@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- **Problem-to-code navigation**: problems in the system and module dashboards jump directly to the corresponding source locations and reveal modules on the Nomos dependency graph (`nomos.revealInGraph`).
+
 ## 0.1.0
 
 First release.

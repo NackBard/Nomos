@@ -1,6 +1,6 @@
 {
   "name": "nomos-ci",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Runs Nomos analyzers without an IDE: facts, SARIF, reports, comparison with a baseline.",
