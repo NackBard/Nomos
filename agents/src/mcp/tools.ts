@@ -5,12 +5,14 @@ import path from "node:path";
 import type { AgentKind } from "../core/agents";
 import { DefaultMaxCharacters, buildRequest } from "../core/agents";
 import { changes } from "../core/git";
-import type { FunctionEntity, Scope, Snapshot } from "../core/model";
+import type { FunctionEntity, Scope, Snapshot, TypeEntity } from "../core/model";
 import type { Locale } from "../core/prompts";
 import { allFunctions, changedFunctions, lastLine, ordinal, performanceCandidates, timeEstimate } from "../core/select";
+import { diffSnapshot } from "../core/snapshot";
 
 export interface ToolDefinition { name: string; description: string; inputSchema: Record<string, unknown> }
 export interface PromptDefinition { name: string; description: string; arguments: { name: string; description: string; required?: boolean }[] }
+export interface ResourceDefinition { uri: string; name: string; description: string; mimeType: string }
 
 type Args = Record<string, unknown>;
 
@@ -27,13 +29,78 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "nomos_findings",
-    description: "Heuristic findings of Nomos with confidence, message and explanation; filter by file or rule.",
-    inputSchema: { type: "object", properties: { file: fileProperty, ruleId: { type: "string" }, limit: limitProperty }, additionalProperties: false },
+    description: "Heuristic findings of Nomos with confidence, message and explanation; filter by file, module, ruleId, category, level or confidence.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: fileProperty,
+        module: { type: "string", description: "Module id" },
+        ruleId: { type: "string" },
+        category: { type: "string", description: "Rule category (e.g. CleanCode, Design, Security)" },
+        level: { type: "string", enum: ["error", "warning", "note"] },
+        confidence: { type: "string", enum: ["high", "medium", "low"] },
+        limit: limitProperty,
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "nomos_functions",
     description: "Functions with their metrics (cyclomatic, maxNesting, lines, static time and memory estimates, and others), largest value of a metric first.",
     inputSchema: { type: "object", properties: { file: fileProperty, sortBy: { type: "string", description: "Metric to sort by, cyclomatic by default" }, limit: limitProperty }, additionalProperties: false },
+  },
+  {
+    name: "nomos_types",
+    description: "Types (classes, interfaces, structs, etc.) with their metrics (cbo, lcom4, dit, wmc, fields, methods) and hierarchy, largest value of sortBy first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file: fileProperty,
+        module: { type: "string", description: "Module id" },
+        sortBy: { type: "string", description: "Metric to sort by, cbo by default" },
+        limit: limitProperty,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "nomos_dependencies",
+    description: "Incoming and outgoing dependencies of a module or type, plus transitive blast radius (all modules/types that directly or indirectly depend on the target).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: { type: "string", description: "Module id or type id to inspect" },
+        level: { type: "string", enum: ["module", "type"], description: "Graph granularity: module (default) or type" },
+        includeExternal: { type: "boolean", description: "Include external dependencies (false by default)" },
+        limit: limitProperty,
+      },
+      required: ["target"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "nomos_cycles",
+    description: "Dependency cycles at module or type level, with participating nodes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        level: { type: "string", enum: ["module", "type"], description: "Filter by cycle level; both when absent" },
+        language: { type: "string", description: "Filter by language; all when absent" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "nomos_diff",
+    description: "Delta between the current and previous Nomos analysis: added and resolved findings, health and cycle changes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        language: { type: "string", description: "Filter by language; all when absent" },
+        limit: limitProperty,
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "nomos_paradigms",
@@ -66,6 +133,14 @@ const agentArguments = [
 export const prompts: PromptDefinition[] = [
   { name: "review", description: "Nomos Review: agreement of the code with its paradigms and with practices and approaches.", arguments: agentArguments },
   { name: "performance", description: "Nomos Performance: speed of functions and ways to optimize them.", arguments: agentArguments },
+  { name: "architecture", description: "Nomos Architecture: dependency cycles, module stability, blast radius and decomposition.", arguments: agentArguments },
+];
+
+export const resources: ResourceDefinition[] = [
+  { uri: "nomos://overview", name: "Nomos Overview", description: "Languages, sizes, cycles, health statistics and finding counts of the last analysis.", mimeType: "application/json" },
+  { uri: "nomos://findings", name: "Nomos Findings", description: "Heuristic findings of the last analysis with confidence and explanations.", mimeType: "application/json" },
+  { uri: "nomos://cycles", name: "Nomos Cycles", description: "Module and type dependency cycles of the last analysis.", mimeType: "application/json" },
+  { uri: "nomos://diff", name: "Nomos Diff", description: "Delta between the current and previous Nomos analysis.", mimeType: "application/json" },
 ];
 
 export class ToolInputError extends Error {}
@@ -95,35 +170,118 @@ function functionSummary(language: string, fn: FunctionEntity) {
   return { language, id: fn.id, name: fn.name, kind: fn.kind ?? "function", file: fn.location.file, startLine: fn.location.startLine, endLine: lastLine(fn.location, fn.metrics.lines), timeEstimate: timeEstimate(fn), metrics: fn.metrics };
 }
 
+function typeSummary(language: string, t: TypeEntity) {
+  return {
+    language,
+    id: t.id,
+    name: t.name,
+    kind: t.kind ?? "type",
+    module: t.module,
+    ...(t.location ? { file: t.location.file, startLine: t.location.startLine } : {}),
+    ...(t.extends?.length ? { extends: t.extends } : {}),
+    ...(t.implements?.length ? { implements: t.implements } : {}),
+    metrics: t.metrics,
+  };
+}
+
+function flag(value: Args, name: string, fallback: boolean): boolean {
+  const v = value[name];
+  if (v === undefined || v === null) return fallback;
+  if (typeof v !== "boolean") throw new ToolInputError(`${name} must be a boolean`);
+  return v;
+}
+
+/** Resolves a dependency endpoint (function, type or module id) to a module or type node id. */
+function buildLevelEdges(snapshot: Snapshot, level: "module" | "type", includeExternal: boolean) {
+  const edges: { language: string; from: string; to: string; kind: string; count: number; external: boolean }[] = [];
+  for (const run of snapshot.runs) {
+    const moduleIds = new Set(run.facts.modules.map((m) => m.id));
+    const typeModule = new Map(run.facts.types.map((t) => [t.id, t.module]));
+    const typeIds = new Set(run.facts.types.map((t) => t.id));
+    const fnModule = new Map(run.facts.functions.map((f) => [f.id, f.module]));
+    const fnType = new Map(run.facts.functions.filter((f) => f.type).map((f) => [f.id, f.type!]));
+    const resolve = (id: string): string | undefined => {
+      if (level === "module") return moduleIds.has(id) ? id : typeModule.get(id) ?? fnModule.get(id);
+      return typeIds.has(id) ? id : fnType.get(id);
+    };
+    const folded = new Map<string, { language: string; from: string; to: string; kind: string; count: number; external: boolean }>();
+    for (const d of run.facts.dependencies ?? []) {
+      const ext = Boolean(d.external);
+      if (ext && !includeExternal) continue;
+      const from = resolve(d.from);
+      const to = ext ? d.to : resolve(d.to);
+      if (!from || !to || from === to) continue;
+      const key = `${from}\0${to}\0${d.kind}\0${ext ? 1 : 0}`;
+      const existing = folded.get(key);
+      if (existing) existing.count += d.count ?? 1;
+      else folded.set(key, { language: run.language, from, to, kind: d.kind, count: d.count ?? 1, external: ext });
+    }
+    edges.push(...folded.values());
+  }
+  return edges.sort((a, b) => ordinal(a.from, b.from) || ordinal(a.to, b.to) || ordinal(a.kind, b.kind));
+}
+
+function computeBlastRadius(edges: { from: string; to: string; external: boolean }[], target: string): string[] {
+  const reverse = new Map<string, Set<string>>();
+  for (const e of edges) {
+    if (e.external) continue;
+    let set = reverse.get(e.to);
+    if (!set) reverse.set(e.to, (set = new Set()));
+    set.add(e.from);
+  }
+  const visited = new Set<string>();
+  const queue = [target];
+  while (queue.length) {
+    const cur = queue.shift()!;
+    for (const dep of reverse.get(cur) ?? []) {
+      if (dep === target || visited.has(dep)) continue;
+      visited.add(dep);
+      queue.push(dep);
+    }
+  }
+  return [...visited].sort(ordinal);
+}
+
 /** Runs a tool; a wrong argument throws ToolInputError, a missing snapshot SnapshotError, a git problem GitError. */
 export function callTool(name: string, args: Args, snapshot: () => Snapshot): string {
   switch (name) {
     case "nomos_overview": {
       const s = snapshot();
+      const diffs = new Map(diffSnapshot(s).map((d) => [d.language, d]));
       return json({
         root: path.basename(s.root),
+        ...(s.analyzedAt ? { analyzedAt: s.analyzedAt } : {}),
+        ...(s.stale !== undefined ? { stale: s.stale } : {}),
         note: "Statistics and heuristic observations, not verdicts.",
         languages: s.runs.map((run) => {
           const byRule: Record<string, number> = {};
           for (const f of run.findings) byRule[f.ruleId] = (byRule[f.ruleId] ?? 0) + 1;
+          const d = diffs.get(run.language);
           return {
             language: run.language,
             files: run.facts.files.length,
             modules: run.facts.modules.length,
             types: run.facts.types.length,
             functions: run.facts.functions.length,
+            cycles: run.facts.cycles?.length ?? 0,
             health: run.facts.health,
             findingsByRule: Object.fromEntries(Object.keys(byRule).sort(ordinal).map((k) => [k, byRule[k]])),
+            ...(d ? { diff: { added: d.added.length, resolved: d.resolved.length } } : {}),
           };
         }),
       });
     }
     case "nomos_findings": {
       const file = text(args, "file");
+      const module = text(args, "module");
       const ruleId = text(args, "ruleId");
+      const category = text(args, "category");
+      const level = text(args, "level");
+      const confidence = text(args, "confidence");
       const limit = count(args, "limit", 200);
       const found = snapshot().runs.flatMap((run) => run.findings.map((f) => ({ language: run.language, ...f })))
-        .filter((f) => (!file || f.file === file) && (!ruleId || f.ruleId === ruleId))
+        .filter((f) => (!file || f.file === file) && (!module || f.module === module) && (!ruleId || f.ruleId === ruleId)
+          && (!category || f.category === category) && (!level || f.level === level) && (!confidence || f.confidence === confidence))
         .sort((a, b) => ordinal(a.file, b.file) || a.startLine - b.startLine || ordinal(a.ruleId, b.ruleId));
       return json({ total: found.length, findings: found.slice(0, limit) });
     }
@@ -134,6 +292,74 @@ export function callTool(name: string, args: Args, snapshot: () => Snapshot): st
       const found = allFunctions(snapshot()).filter((s) => !file || s.fn.location.file === file)
         .sort((a, b) => (b.fn.metrics[sortBy] ?? -Infinity) - (a.fn.metrics[sortBy] ?? -Infinity) || ordinal(a.fn.id, b.fn.id));
       return json({ total: found.length, sortBy, functions: found.slice(0, limit).map((s) => functionSummary(s.language, s.fn)) });
+    }
+    case "nomos_types": {
+      const file = text(args, "file");
+      const module = text(args, "module");
+      const sortBy = text(args, "sortBy") ?? "cbo";
+      const limit = count(args, "limit", 50);
+      const found = snapshot().runs.flatMap((run) => run.facts.types.map((t) => ({ language: run.language, t })))
+        .filter((x) => (!file || x.t.location?.file === file) && (!module || x.t.module === module))
+        .sort((a, b) => (b.t.metrics[sortBy] ?? -Infinity) - (a.t.metrics[sortBy] ?? -Infinity) || ordinal(a.t.id, b.t.id));
+      return json({ total: found.length, sortBy, types: found.slice(0, limit).map((x) => typeSummary(x.language, x.t)) });
+    }
+    case "nomos_dependencies": {
+      const target = text(args, "target");
+      if (!target) throw new ToolInputError("target is required");
+      const levelRaw = text(args, "level") ?? "module";
+      if (levelRaw !== "module" && levelRaw !== "type") throw new ToolInputError("level must be \"module\" or \"type\"");
+      const includeExternal = flag(args, "includeExternal", false);
+      const limit = count(args, "limit", 100);
+      const edges = buildLevelEdges(snapshot(), levelRaw, includeExternal);
+      const outgoing = edges.filter((e) => e.from === target);
+      const incoming = edges.filter((e) => e.to === target);
+      const blastRadius = computeBlastRadius(edges, target);
+      return json({
+        target,
+        level: levelRaw,
+        outgoingTotal: outgoing.length,
+        incomingTotal: incoming.length,
+        outgoing: outgoing.slice(0, limit),
+        incoming: incoming.slice(0, limit),
+        blastRadiusCount: blastRadius.length,
+        blastRadius: blastRadius.slice(0, limit),
+      });
+    }
+    case "nomos_cycles": {
+      const level = text(args, "level");
+      if (level && level !== "module" && level !== "type") throw new ToolInputError("level must be \"module\" or \"type\"");
+      const language = text(args, "language");
+      const cycles = snapshot().runs
+        .filter((run) => !language || run.language === language)
+        .flatMap((run) => (run.facts.cycles ?? [])
+          .filter((c) => !level || c.level === level)
+          .map((c) => ({ language: run.language, level: c.level, size: c.nodes.length, nodes: c.nodes })))
+        .sort((a, b) => b.size - a.size || ordinal(a.language, b.language) || ordinal(a.nodes[0] ?? "", b.nodes[0] ?? ""));
+      return json({ total: cycles.length, cycles });
+    }
+    case "nomos_diff": {
+      const language = text(args, "language");
+      const limit = count(args, "limit", 100);
+      const s = snapshot();
+      const diffs = diffSnapshot(s).filter((d) => !language || d.language === language);
+      if (!diffs.length) {
+        return json({ hasPrevious: false, note: "No previous analysis snapshot available to compare against.", languages: [] });
+      }
+      return json({
+        hasPrevious: true,
+        languages: diffs.map((d) => ({
+          language: d.language,
+          addedTotal: d.added.length,
+          resolvedTotal: d.resolved.length,
+          unchangedCount: d.unchangedCount,
+          healthBefore: d.healthBefore,
+          healthAfter: d.healthAfter,
+          cyclesBefore: d.cyclesBefore,
+          cyclesAfter: d.cyclesAfter,
+          added: d.added.slice(0, limit),
+          resolved: d.resolved.slice(0, limit),
+        })),
+      });
     }
     case "nomos_paradigms": {
       const module = text(args, "module");
@@ -186,9 +412,22 @@ export function callTool(name: string, args: Args, snapshot: () => Snapshot): st
   }
 }
 
+/** Reads a Nomos MCP resource by URI. */
+export function readResource(uri: string, snapshot: () => Snapshot): { uri: string; mimeType: string; text: string } {
+  const map: Record<string, string> = {
+    "nomos://overview": "nomos_overview",
+    "nomos://findings": "nomos_findings",
+    "nomos://cycles": "nomos_cycles",
+    "nomos://diff": "nomos_diff",
+  };
+  const tool = map[uri];
+  if (!tool) throw new ToolInputError(`unknown resource ${uri}`);
+  return { uri, mimeType: "application/json", text: callTool(tool, {}, snapshot) };
+}
+
 /** The text of a prompt: the agent's instructions followed by its context, as one user message. */
 export function getPrompt(name: string, args: Args, snapshot: () => Snapshot, locale: Locale): string {
-  if (name !== "review" && name !== "performance") throw new ToolInputError(`unknown prompt ${name}`);
+  if (name !== "review" && name !== "performance" && name !== "architecture") throw new ToolInputError(`unknown prompt ${name}`);
   const kind: AgentKind = name;
   const request = buildRequest(kind, snapshot(), {
     scope: scopeOf(args, kind === "review" ? "changes" : "all"),

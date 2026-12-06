@@ -23,7 +23,7 @@ const SnapshotsFolder = "snapshots";
 
 /** The part of the core API the agents use (extension/src/extension.ts). */
 interface AnalysisRun { language: string; root: string; facts: Facts; findings: Finding[] }
-interface NomosApi { runs(): AnalysisRun[]; onDidAnalyze?: vscode.Event<void> }
+interface NomosApi { runs(): AnalysisRun[]; previousRuns?(): AnalysisRun[]; isStale?(): boolean; onDidAnalyze?: vscode.Event<void> }
 
 function t(message: string, ...args: (string | number)[]): string {
   return vscode.l10n.t(message, ...args);
@@ -68,9 +68,18 @@ export function activate(context: vscode.ExtensionContext): void {
     const corePath = vscode.extensions.getExtension(CoreId)?.extensionPath;
     const rules = corePath ? readCatalog<RuleText>(path.join(corePath, "rules.json")) : [];
     const practices = corePath ? readCatalog<PracticeText>(path.join(corePath, "practices.json")) : [];
+    const analyzedAt = new Date().toISOString();
+    const stale = api.isStale?.() ?? false;
+    const prevByRoot = new Map<string, Snapshot["runs"]>();
+    for (const run of api.previousRuns?.() ?? []) {
+      const list = prevByRoot.get(run.root) ?? [];
+      list.push({ language: run.language, facts: run.facts, findings: run.findings });
+      prevByRoot.set(run.root, list);
+    }
     const byRoot = new Map<string, Snapshot>();
     for (const run of api.runs()) {
-      const snapshot = byRoot.get(run.root) ?? { root: run.root, runs: [], rules, practices };
+      const prev = prevByRoot.get(run.root);
+      const snapshot = byRoot.get(run.root) ?? { root: run.root, runs: [], ...(prev?.length ? { previousRuns: prev } : {}), rules, practices, analyzedAt, stale };
       snapshot.runs.push({ language: run.language, facts: run.facts, findings: run.findings });
       byRoot.set(run.root, snapshot);
     }
@@ -92,12 +101,15 @@ export function activate(context: vscode.ExtensionContext): void {
     mcpChanged.fire();
   }
 
-  /** The snapshot of the root that holds the active editor, else the first; analyzes once if there is none. */
+  /** The snapshot of the root that holds the active editor, else the first; analyzes once if missing or refreshes changed languages if stale. */
   async function currentSnapshot(): Promise<Snapshot> {
     const api = await core();
     let found = snapshots(api);
     if (!found.length) {
       await vscode.commands.executeCommand("nomos.analyze");
+      found = snapshots(api);
+    } else if (api.isStale?.()) {
+      await vscode.commands.executeCommand("nomos.analyzeChanged");
       found = snapshots(api);
     }
     if (!found.length) throw new SnapshotError(t("Nomos has no analysis of this workspace: nothing to look at. See the Nomos status bar item."));
@@ -125,13 +137,15 @@ export function activate(context: vscode.ExtensionContext): void {
       ? t("Changed code against {0}: {1} files.", summary.baseDescription ?? "", summary.changedFiles)
       : t("All analyzed code.");
     const what = kind === "review" ? t("Functions to review: {0}, in the context: {1}.", summary.functions, summary.included)
+      : kind === "architecture" ? t("Related functions: {0}, in the context: {1}.", summary.functions, summary.included)
       : t("Functions to estimate: {0}, in the context: {1}.", summary.functions, summary.included);
     const omitted = summary.omitted.length ? " " + t("{0} did not fit into the context (setting nomosAgents.contextCharacters).", summary.omitted.length) : "";
     return `${scope} ${what}${omitted}`;
   }
 
   function scopeSetting(kind: AgentKind): Scope {
-    const value = settings().get<string>(kind === "review" ? "review.scope" : "performance.scope", kind === "review" ? "changes" : "all");
+    const key = kind === "review" ? "review.scope" : kind === "architecture" ? "architecture.scope" : "performance.scope";
+    const value = settings().get<string>(key, kind === "review" ? "changes" : "all");
     return value === "all" ? "all" : "changes";
   }
 
@@ -146,7 +160,8 @@ export function activate(context: vscode.ExtensionContext): void {
       question,
     });
     show(`_${summaryText(kind, request.summary)}_\n\n`);
-    if (!request.summary.functions) {
+    const hasModules = snapshot.runs.some((r) => r.facts.modules.length > 0);
+    if (!request.summary.functions && !(kind === "architecture" && scope === "all" && hasModules)) {
       show(scope === "changes" ? t("No analyzed function overlaps the changes. Analyze again after saving, or use the scope \"all\".") : t("No function to look at."));
       return undefined;
     }
@@ -184,7 +199,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const items = fallback === "all" ? [all, changed] : [changed, all];
     const picked = await vscode.window.showQuickPick(items, { placeHolder: t("What should the agent look at?") });
     if (!picked) return;
-    const title = kind === "review" ? t("Nomos Review") : t("Nomos Performance");
+    const title = kind === "review" ? t("Nomos Review") : kind === "architecture" ? t("Nomos Architecture") : t("Nomos Performance");
     await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, async (_progress, token) => {
       let text = `# ${title}\n\n`;
       try {
@@ -219,11 +234,13 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const review = vscode.chat.createChatParticipant("nomos-agents.review", participant("review"));
   const performance = vscode.chat.createChatParticipant("nomos-agents.performance", participant("performance"));
-  review.iconPath = performance.iconPath = vscode.Uri.joinPath(context.extensionUri, "media", "icon.png");
+  const architecture = vscode.chat.createChatParticipant("nomos-agents.architecture", participant("architecture"));
+  review.iconPath = performance.iconPath = architecture.iconPath = vscode.Uri.joinPath(context.extensionUri, "media", "icon.png");
   context.subscriptions.push(
-    review, performance, mcpChanged,
+    review, performance, architecture, mcpChanged,
     vscode.commands.registerCommand("nomosAgents.review", () => runCommand("review")),
     vscode.commands.registerCommand("nomosAgents.performance", () => runCommand("performance")),
+    vscode.commands.registerCommand("nomosAgents.architecture", () => runCommand("architecture")),
     vscode.commands.registerCommand("nomosAgents.setAnthropicKey", async () => {
       const key = await vscode.window.showInputBox({ prompt: t("Anthropic API key; it is kept in the secret storage of VS Code."), password: true, ignoreFocusOut: true });
       if (key) await context.secrets.store(KeySecret, key.trim());

@@ -6,11 +6,12 @@ import type { Changes, LineRange } from "./git";
 import { changes as gitChanges } from "./git";
 import type { Finding, FunctionEntity, Scope, Snapshot } from "./model";
 import type { Locale } from "./prompts";
-import { performanceInstructions, reviewInstructions } from "./prompts";
+import { architectureInstructions, performanceInstructions, reviewInstructions } from "./prompts";
 import type { Selected } from "./select";
 import { allFunctions, byCost, byReviewInterest, changedFindings, changedFunctions, lastLine, ordinal, performanceCandidates, timeEstimate } from "./select";
+import { diffSnapshot } from "./snapshot";
 
-export type AgentKind = "review" | "performance";
+export type AgentKind = "review" | "performance" | "architecture";
 
 export interface AgentOptions {
   scope: Scope;
@@ -148,6 +149,60 @@ function changesSection(found: Changes): string {
   return ["## Changes", `Compared with ${found.baseDescription}.`, ...listed, ...more].join("\n");
 }
 
+function diffSection(snapshot: Snapshot): string {
+  const diffs = diffSnapshot(snapshot).filter((d) => d.added.length || d.resolved.length || d.cyclesBefore !== d.cyclesAfter);
+  if (!diffs.length) return "";
+  const lines = ["## Delta against previous analysis"];
+  for (const d of diffs) {
+    lines.push(`- ${d.language}: +${d.added.length} added, -${d.resolved.length} resolved, ${d.unchangedCount} unchanged; cycles ${d.cyclesBefore} -> ${d.cyclesAfter}`);
+    for (const f of d.added.slice(0, 20)) lines.push(`  + ${f.ruleId} at ${f.file}:${f.startLine}: ${f.message}`);
+  }
+  return lines.join("\n");
+}
+
+function architectureSection(snapshot: Snapshot, modules: Set<string> | undefined): string {
+  const lines = ["## Architecture overview"];
+  const cycles = snapshot.runs.flatMap((run) => (run.facts.cycles ?? []).map((c) => ({ language: run.language, ...c })));
+  if (cycles.length) {
+    lines.push("", "Dependency cycles:");
+    for (const c of cycles.slice(0, 40)) lines.push(`- [${c.language}/${c.level}] ${c.nodes.join(" -> ")}`);
+    if (cycles.length > 40) lines.push(`(${cycles.length - 40} more cycles not listed)`);
+  } else {
+    lines.push("", "Dependency cycles: none.");
+  }
+
+  const modLines: string[] = [];
+  for (const run of snapshot.runs) {
+    for (const m of [...run.facts.modules].sort((a, b) => ordinal(a.id, b.id))) {
+      if (modules && !modules.has(m.id)) continue;
+      const keys = ["afferentCoupling", "efferentCoupling", "instability", "abstractness", "distance"]
+        .filter((k) => m.metrics[k] !== null && m.metrics[k] !== undefined)
+        .map((k) => `${k}=${m.metrics[k]}`);
+      if (keys.length) modLines.push(`- ${m.id} (${run.language}, ${m.loc} LOC): ${keys.join(", ")}`);
+    }
+  }
+  if (modLines.length) {
+    lines.push("", "Module coupling and stability:", ...modLines.slice(0, MaxModules));
+    if (modLines.length > MaxModules) lines.push(`(${modLines.length - MaxModules} more modules not listed)`);
+  }
+
+  const hotTypes = snapshot.runs.flatMap((run) => run.facts.types
+    .filter((t) => (!modules || modules.has(t.module)) && ((t.metrics.cbo ?? 0) >= 5 || (t.metrics.lcom4 ?? 0) >= 2))
+    .map((t) => ({ language: run.language, t })))
+    .sort((a, b) => ((b.t.metrics.cbo ?? 0) + (b.t.metrics.lcom4 ?? 0) * 3) - ((a.t.metrics.cbo ?? 0) + (a.t.metrics.lcom4 ?? 0) * 3) || ordinal(a.t.id, b.t.id));
+  if (hotTypes.length) {
+    lines.push("", "Notable types (high coupling or split cohesion):");
+    for (const { language, t } of hotTypes.slice(0, 30)) {
+      const m = ["cbo", "lcom4", "dit", "wmc", "fields", "methods"]
+        .filter((k) => t.metrics[k] !== null && t.metrics[k] !== undefined)
+        .map((k) => `${k}=${t.metrics[k]}`).join(", ");
+      const place = t.location ? ` (${t.location.file}:${t.location.startLine})` : "";
+      lines.push(`- ${t.id} (${language})${place}: ${m}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 /** Builds the request of an agent; throws GitError when the scope is "changes" outside a git repository. */
 export function buildRequest(kind: AgentKind, snapshot: Snapshot, options: AgentOptions): AgentRequest {
   const changesOnly = options.scope === "changes";
@@ -172,8 +227,10 @@ export function buildRequest(kind: AgentKind, snapshot: Snapshot, options: Agent
   const head = [
     projectSection(snapshot),
     found ? changesSection(found) : "## Scope\nThe whole analyzed root.",
+    diffSection(snapshot),
+    kind === "architecture" ? architectureSection(snapshot, found ? modules : undefined) : "",
     paradigmSection(snapshot, found ? modules : undefined),
-    kind === "review" ? catalogSection(snapshot, ruleIds) : "",
+    kind === "review" || kind === "architecture" ? catalogSection(snapshot, ruleIds) : "",
     looseFindings.length ? ["## Findings on changed lines outside functions", ...looseFindings.map(findingLine)].join("\n") : "",
   ].filter(Boolean);
   const question = options.question?.trim() ? `## Request of the developer\n${options.question.trim()}` : "";
@@ -192,13 +249,15 @@ export function buildRequest(kind: AgentKind, snapshot: Snapshot, options: Agent
     size += block.length + 2;
   }
 
-  const title = kind === "performance" ? "## Functions to estimate" : "## Functions to review";
+  const title = kind === "performance" ? "## Functions to estimate" : kind === "architecture" ? "## Related functions" : "## Functions to review";
   const empty = found ? "No analyzed function overlaps the changes." : "No function matches.";
   const omittedNote = omitted.length
     ? `## Not shown\n${omitted.length} of ${chosen.length} functions did not fit into the context and were not shown: ${omitted.slice(0, 50).join(", ")}${omitted.length > 50 ? ", …" : ""}`
     : "";
   const user = [...head, [title, ...(blocks.length ? blocks : [empty])].join("\n\n"), omittedNote, question].filter(Boolean).join("\n\n");
-  const system = kind === "performance" ? performanceInstructions(options.locale, changesOnly) : reviewInstructions(options.locale, changesOnly);
+  const system = kind === "performance" ? performanceInstructions(options.locale, changesOnly)
+    : kind === "architecture" ? architectureInstructions(options.locale, changesOnly)
+    : reviewInstructions(options.locale, changesOnly);
   return {
     system,
     user,

@@ -2,7 +2,7 @@
   "name": "nomos-agents",
   "displayName": "Nomos Agents",
   "description": "%description%",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "honestarchitector",
   "repository": {
     "type": "git",
@@ -84,6 +84,23 @@
             "description": "%participant.command.all%"
           }
         ]
+      },
+      {
+        "id": "nomos-agents.architecture",
+        "name": "nomos-arch",
+        "fullName": "Nomos Architecture",
+        "description": "%participant.architecture%",
+        "isSticky": true,
+        "commands": [
+          {
+            "name": "changes",
+            "description": "%participant.command.changes%"
+          },
+          {
+            "name": "all",
+            "description": "%participant.command.all%"
+          }
+        ]
       }
     ],
     "mcpServerDefinitionProviders": [
@@ -101,6 +118,11 @@
       {
         "command": "nomosAgents.performance",
         "title": "%command.performance%",
+        "category": "Nomos"
+      },
+      {
+        "command": "nomosAgents.architecture",
+        "title": "%command.architecture%",
         "category": "Nomos"
       },
       {
@@ -155,6 +177,19 @@
           ],
           "default": "all",
           "description": "%config.performance.scope%"
+        },
+        "nomosAgents.architecture.scope": {
+          "type": "string",
+          "enum": [
+            "changes",
+            "all"
+          ],
+          "enumDescriptions": [
+            "%config.scope.changes%",
+            "%config.scope.all%"
+          ],
+          "default": "all",
+          "description": "%config.architecture.scope%"
         },
         "nomosAgents.base": {
           "type": "string",

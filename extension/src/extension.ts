@@ -29,7 +29,7 @@ import type { ModuleRef, TreeTexts } from "./ui/trees";
 const DeclinedPacksKey = "nomos.declinedPacks";
 
 /** What the end-to-end test and the agents/score extensions read (D-063, D-065); the extension has no other public surface. */
-export interface NomosApi { runs(): AnalysisRun[]; previousRuns?(): AnalysisRun[]; errors(): string[]; registry(): Registry; onDidAnalyze: vscode.Event<void> }
+export interface NomosApi { runs(): AnalysisRun[]; previousRuns?(): AnalysisRun[]; isStale?(): boolean; errors(): string[]; registry(): Registry; onDidAnalyze: vscode.Event<void> }
 
 const severities: Record<Finding["level"], vscode.DiagnosticSeverity> = {
   error: vscode.DiagnosticSeverity.Error,
@@ -785,7 +785,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     }
   }
 
-  return { runs: () => runs, previousRuns: () => previousRuns, errors: () => errors, registry, onDidAnalyze: analyzedEvent.event };
+  return { runs: () => runs, previousRuns: () => previousRuns, isStale: () => stale, errors: () => errors, registry, onDidAnalyze: analyzedEvent.event };
 }
 
 export function deactivate(): void {}

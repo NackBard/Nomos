@@ -176,7 +176,10 @@ test("the MCP server answers initialize, lists tools and prompts, and reports a 
   const list = handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }, options) as any;
   assert.ok(list.result.tools.some((tool: any) => tool.name === "nomos_hotspots"));
   const prompts = handle({ jsonrpc: "2.0", id: 3, method: "prompts/list" }, options) as any;
-  assert.deepEqual(prompts.result.prompts.map((p: any) => p.name), ["review", "performance"]);
+  assert.deepEqual(prompts.result.prompts.map((p: any) => p.name), ["review", "performance", "architecture"]);
+  const resources = handle({ jsonrpc: "2.0", id: 6, method: "resources/list" }, options) as any;
+  assert.deepEqual(resources.result.resources.map((r: any) => r.uri), ["nomos://overview", "nomos://findings", "nomos://cycles", "nomos://diff"]);
+  assert.equal(init.result.serverInfo.version, "0.2.0");
   const call = handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "nomos_overview", arguments: {} } }, options) as any;
   assert.equal(call.result.isError, true);
   assert.match(call.result.content[0].text, /run the Nomos analysis first/);
@@ -215,4 +218,66 @@ test("the MCP server over stdio serves tools and the performance prompt from a s
   assert.equal(answers[2].result.isError, true);
   assert.match(answers[3].result.messages[0].content.text, /Nomos Performance/);
   assert.match(answers[3].result.messages[0].content.text, /src\/a\.third/);
+});
+
+test("MCP architecture tools, diff, resources and architecture prompt work deterministically", () => {
+  const root = temp();
+  fs.mkdirSync(path.join(root, "src"));
+  fs.writeFileSync(path.join(root, "src/a.x"), source);
+  const base = snapshot(root);
+  const prev = snapshot(root);
+  prev.runs[0].findings = [
+    ...prev.runs[0].findings,
+    {
+      ruleId: "OLD001", ruleTitle: "Old", category: "Design", level: "warning", confidence: "high",
+      message: "resolved issue", explanation: "was fixed", file: "src/a.x", startLine: 1, endLine: 1, module: "src/a",
+    },
+  ];
+  base.runs[0].facts.modules.push({ id: "src/b", name: "b", files: ["src/b.x"], loc: 10, metrics: { instability: 0.8, afferentCoupling: 1, efferentCoupling: 4 }, paradigmEvidence: [] });
+  base.runs[0].facts.modules.push({ id: "src/c", name: "c", files: ["src/c.x"], loc: 10, metrics: { instability: 0.2 }, paradigmEvidence: [] });
+  base.runs[0].facts.types.push({ id: "src/a.Hub", name: "Hub", module: "src/a", kind: "class", location: { file: "src/a.x", startLine: 1 }, metrics: { cbo: 9, lcom4: 3 } });
+  base.runs[0].facts.dependencies = [
+    { from: "src/b", to: "src/a", kind: "import", count: 2 },
+    { from: "src/c", to: "src/b", kind: "import", count: 1 },
+    { from: "src/a", to: "src/b", kind: "call", count: 1 },
+    { from: "src/a", to: "ext/pkg", kind: "import", external: true },
+  ];
+  base.runs[0].facts.cycles = [{ level: "module", nodes: ["src/a", "src/b"] }];
+  base.previousRuns = prev.runs;
+  base.analyzedAt = "2026-12-06T18:00:00.000Z";
+  base.stale = false;
+
+  const dir = path.join(root, ".snap");
+  writeSnapshot(dir, base);
+  const options = { snapshot: dir, root, locale: "en" as const };
+
+  const deps = JSON.parse((handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "nomos_dependencies", arguments: { target: "src/a" } } }, options) as any).result.content[0].text);
+  assert.equal(deps.incomingTotal, 1);
+  assert.equal(deps.outgoingTotal, 1);
+  assert.deepEqual(deps.blastRadius, ["src/b", "src/c"]);
+
+  const cycles = JSON.parse((handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "nomos_cycles", arguments: { level: "module" } } }, options) as any).result.content[0].text);
+  assert.equal(cycles.total, 1);
+  assert.deepEqual(cycles.cycles[0].nodes, ["src/a", "src/b"]);
+
+  const types = JSON.parse((handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "nomos_types", arguments: { sortBy: "cbo" } } }, options) as any).result.content[0].text);
+  assert.equal(types.types[0].id, "src/a.Hub");
+
+  const diff = JSON.parse((handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "nomos_diff", arguments: {} } }, options) as any).result.content[0].text);
+  assert.equal(diff.hasPrevious, true);
+  assert.equal(diff.languages[0].resolvedTotal, 1);
+  assert.equal(diff.languages[0].resolved[0].ruleId, "OLD001");
+
+  const filtered = JSON.parse((handle({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "nomos_findings", arguments: { module: "src/a", category: "Algorithms", confidence: "low" } } }, options) as any).result.content[0].text);
+  assert.equal(filtered.total, 1);
+
+  const res = handle({ jsonrpc: "2.0", id: 6, method: "resources/read", params: { uri: "nomos://cycles" } }, options) as any;
+  assert.equal(res.result.contents[0].uri, "nomos://cycles");
+  assert.equal(JSON.parse(res.result.contents[0].text).total, 1);
+
+  const prompt = handle({ jsonrpc: "2.0", id: 7, method: "prompts/get", params: { name: "architecture", arguments: { scope: "all" } } }, options) as any;
+  const text: string = prompt.result.messages[0].content.text;
+  assert.match(text, /Nomos Architecture/);
+  assert.match(text, /src\/a -> src\/b/);
+  assert.match(text, /src\/a\.Hub/);
 });

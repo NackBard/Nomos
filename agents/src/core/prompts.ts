@@ -58,6 +58,16 @@ complexity after the change;
 Order the functions by the expected gain. Suggest how to measure the gain (what to benchmark and with which input \
 sizes) without claiming results.`;
 
+const Architecture = `You are Nomos Architecture, an agent that inspects module structure, dependency cycles, coupling, cohesion and change impact.
+
+Use the architecture data in the context:
+- dependency cycles at module and type levels: identify the weakest edge to break each cycle (extracting an interface/port, moving shared types to a lower module, inverting control, or merging tightly entangled modules);
+- module stability and coupling (afferent/efferent coupling, instability I, abstractness A, distance from main sequence D): spot unstable modules that many others depend on, or hubs with a large blast radius;
+- type cohesion and coupling (LCOM4, CBO, DIT, WMC): point out god classes or types with split responsibilities and propose concrete extractions;
+- recent delta (if present): note whether the latest changes introduced new cycles or findings.
+
+Propose small, incremental refactoring steps with clear before/after module boundaries, and state when a cycle or coupling is benign and not worth changing.`;
+
 export function languageInstruction(locale: Locale): string {
   return locale === "ru" ? "Answer in Russian. Keep code identifiers, file names and rule ids as they are." : "Answer in English.";
 }
@@ -68,4 +78,8 @@ export function reviewInstructions(locale: Locale, changesOnly: boolean): string
 
 export function performanceInstructions(locale: Locale, changesOnly: boolean): string {
   return [Performance, changesOnly ? ChangesNote : "", Shared, languageInstruction(locale)].filter(Boolean).join("\n\n");
+}
+
+export function architectureInstructions(locale: Locale, changesOnly: boolean): string {
+  return [Architecture, changesOnly ? ChangesNote : "", Shared, languageInstruction(locale)].filter(Boolean).join("\n\n");
 }

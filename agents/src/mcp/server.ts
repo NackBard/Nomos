@@ -6,15 +6,23 @@
 // Usage: node out/mcp/server.js [--snapshot <folder>] [--root <folder>] [--locale en|ru]
 //   --snapshot  folder with <language>.facts.json and .findings.json or .sarif (default .nomos, as nomos-ci writes)
 //   --root      analyzed root, when the snapshot has no snapshot.json (default: the parent of the snapshot folder)
+import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { GitError } from "../core/git";
 import { SnapshotError, readSnapshot } from "../core/snapshot";
 import type { Locale } from "../core/prompts";
-import { ToolInputError, callTool, getPrompt, prompts, tools } from "./tools";
+import { ToolInputError, callTool, getPrompt, prompts, readResource, resources, tools } from "./tools";
 
 const SupportedVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const ServerVersion = "0.1.0";
+const ServerVersion = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
+    return typeof pkg.version === "string" ? pkg.version : "0.1.0";
+  } catch {
+    return "0.1.0";
+  }
+})();
 
 interface Options { snapshot: string; root?: string; locale: Locale }
 
@@ -45,7 +53,7 @@ export function handle(message: Message, options: Options): object | undefined {
         const asked = message.params?.protocolVersion;
         return reply({
           protocolVersion: SupportedVersions.includes(asked) ? asked : SupportedVersions[0],
-          capabilities: { tools: {}, prompts: {} },
+          capabilities: { tools: {}, prompts: {}, resources: {} },
           serverInfo: { name: "nomos", version: ServerVersion },
           instructions: "Nomos gives statistics and heuristic observations about code, not verdicts. Run the Nomos analysis first; tools read its last result.",
         });
@@ -72,6 +80,12 @@ export function handle(message: Message, options: Options): object | undefined {
         const name = String(message.params?.name ?? "");
         const text = getPrompt(name, message.params?.arguments ?? {}, snapshot, options.locale);
         return reply({ description: prompts.find((p) => p.name === name)?.description, messages: [{ role: "user", content: { type: "text", text } }] });
+      }
+      case "resources/list":
+        return reply({ resources });
+      case "resources/read": {
+        const uri = String(message.params?.uri ?? "");
+        return reply({ contents: [readResource(uri, snapshot)] });
       }
       default:
         return error(-32601, `method not found: ${message.method}`);

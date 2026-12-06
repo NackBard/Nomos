@@ -16,7 +16,20 @@ export interface FunctionEntity {
   returnTypeName?: string;
 }
 
-export interface TypeEntity { id: string; name: string; module: string; kind?: string; location?: Place; metrics: Metrics }
+export interface TypeMember { name: string; kind: string; visibility?: string; static?: boolean; abstract?: boolean; typeName?: string; line?: number }
+export interface TypeEntity {
+  id: string;
+  name: string;
+  module: string;
+  kind?: string;
+  location?: Place;
+  metrics: Metrics;
+  extends?: string[];
+  implements?: string[];
+  members?: TypeMember[];
+}
+export interface Dependency { from: string; to: string; kind: string; count?: number; external?: boolean }
+export interface Cycle { level: string; nodes: string[] }
 export interface Evidence { paradigm: string; kind: string; count: number; description?: string; examples?: string[] }
 export interface Module { id: string; name: string; files: string[]; loc: number; metrics: Metrics; paradigmEvidence: Evidence[]; activeParadigms?: string[] }
 export interface SkippedRule { ruleId: string; module?: string; reason: string; message: string }
@@ -28,6 +41,8 @@ export interface Facts {
   modules: Module[];
   types: TypeEntity[];
   functions: FunctionEntity[];
+  dependencies?: Dependency[];
+  cycles?: Cycle[];
   skippedRules: SkippedRule[];
   health?: { score: number; explanation?: string[] };
 }
@@ -56,7 +71,15 @@ export interface PracticeText { id: string; title: string; description?: string;
 export interface LanguageRun { language: string; facts: Facts; findings: Finding[] }
 
 /** Everything the agents know about one analyzed root. */
-export interface Snapshot { root: string; runs: LanguageRun[]; rules: RuleText[]; practices: PracticeText[] }
+export interface Snapshot {
+  root: string;
+  runs: LanguageRun[];
+  previousRuns?: LanguageRun[];
+  rules: RuleText[];
+  practices: PracticeText[];
+  analyzedAt?: string;
+  stale?: boolean;
+}
 
 /** Which code an agent looks at: what changed against git, or the whole root. */
 export type Scope = "changes" | "all";
