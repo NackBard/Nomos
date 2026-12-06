@@ -41,6 +41,8 @@ final class Model {
         Set<Integer> importLines = new HashSet<>();
         CompilationUnitTree unit;
         boolean broken;
+        int unresolved;
+        List<List<Object>> normalizedTokens;
         Module module;
 
         Place place(long start, long end) {

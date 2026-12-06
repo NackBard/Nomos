@@ -24,16 +24,26 @@ class Finding(
 )
 
 /** State of one analysis shared by the detectors. */
-class Run(val p: Project, val config: Config, val edges: List<Edge>, val graphs: Graphs, val estimates: Map<String, Growth>) {
+class Run(
+    val p: Project,
+    val config: Config,
+    val edges: List<Edge>,
+    val graphs: Graphs,
+    val estimates: Map<String, Growth>,
+    val onlyModules: Set<String>? = null,
+) {
     val findings = ArrayList<Finding>()
     lateinit var rule: Map<String, Any?>
     val ran = LinkedHashMap<String, Map<String, Any?>>()
     val active = HashMap<String, Set<String>>()
     var coverage: Coverage? = null
 
+    fun inScope(m: Module): Boolean = onlyModules == null || m.id in onlyModules
+
     fun paradigms(): List<String> = Config.strings(rule["paradigms"])
 
     fun applies(m: Module): Boolean {
+        if (!inScope(m)) return false
         val paradigms = paradigms()
         if (paradigms.isEmpty()) return true
         val own = active[m.id] ?: emptySet()
@@ -89,6 +99,8 @@ object Rules {
     val SUPPORTED = listOf(
         "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009", "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
         "FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP001", "OOP002", "OOP003", "OOP004", "OOP005", "PRN007", "SEC001", "SEC003", "STR002", "STR003")
+
+    val GLOBAL_RULES = setOf("DSN001", "DSN002", "DSN003", "DSN006", "MNT003", "MNT004")
 
     /** Does not depend on the line (contracts/sarif-profile.md). */
     fun fingerprint(f: Finding): String {
@@ -523,6 +535,7 @@ object Rules {
 
     private fun sec001(r: Run) {
         for (m in r.p.modules) {
+            if (!r.inScope(m)) continue
             for (f in m.files) {
                 for (n in Metrics.walk(f.kt)) {
                     when {
@@ -586,6 +599,7 @@ object Rules {
 
     private fun sec003(r: Run) {
         for (m in r.p.modules) {
+            if (!r.inScope(m)) continue
             for (f in r.p.moduleFunctions(m)) {
                 val inner = java.util.Collections.newSetFromMap(IdentityHashMap<KtElement, Boolean>())
                 for (n in Metrics.body(f)) {
@@ -701,13 +715,22 @@ object Rules {
         }
     }
 
-    private fun normalized(f: SourceFile, ids: MutableMap<String, Int>): List<IntArray> = f.tokens.filter { it.line !in f.importLines }.map { t ->
+    fun normalizeFileTokens(f: SourceFile): List<List<Any?>> = f.tokens.filter { it.line !in f.importLines }.map { t ->
         val text = when (t.kind) {
             TokenKind.NAME -> "\$id"
             TokenKind.LITERAL -> "\$lit"
             else -> t.text
         }
-        intArrayOf(ids.getOrPut(text) { ids.size + 1 }, t.line)
+        listOf(text, t.line)
+    }
+
+    private fun normalized(f: SourceFile, ids: MutableMap<String, Int>): List<IntArray> {
+        val source = f.normalizedTokens ?: normalizeFileTokens(f)
+        return source.map { item ->
+            val text = item[0] as String
+            val line = (item[1] as Number).toInt()
+            intArrayOf(ids.getOrPut(text) { ids.size + 1 }, line)
+        }
     }
 
     private fun mnt003(r: Run) {

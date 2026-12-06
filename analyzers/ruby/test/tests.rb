@@ -351,6 +351,67 @@ def f(x) = x
   end
 end
 
+test "incremental cache matches clean runs byte-for-byte across edits, dependencies, additions, deletions, clones and fallbacks" do
+  require "nomos_ruby/cache"
+  m = NomosRuby.manifest
+  Check.equal("1.3.0", m["schemaVersion"])
+  Check.equal(true, m["capabilities"]["incremental"])
+
+  Dir.mktmpdir do |tmp|
+    root = File.join(tmp, "proj")
+    cache_dir = File.join(tmp, "cache")
+    FileUtils.mkdir_p(root)
+    write_files = lambda do |files|
+      files.each do |rel, text|
+        full = File.join(root, rel)
+        FileUtils.mkdir_p(File.dirname(full))
+        File.binwrite(full, text)
+      end
+    end
+    invoke = lambda do |extra = []|
+      sarif = File.join(tmp, "out.sarif")
+      File.delete(sarif) if File.exist?(sarif)
+      out, err, status = Open3.capture3(RbConfig.ruby, "--disable-gems", MAIN, "analyze", "--root", root, "--sarif", sarif, *extra)
+      Check.truthy([0, 4].include?(status.exitstatus), "exit #{status.exitstatus}: #{err}")
+      [status.exitstatus, out, File.binread(sarif)]
+    end
+    assert_same = lambda do |actual, expected, label|
+      Check.equal(expected[0], actual[0], "#{label}: exit code")
+      Check.equal(expected[1], actual[1], "#{label}: facts")
+      Check.equal(expected[2], actual[2], "#{label}: sarif")
+    end
+
+    write_files.call(
+      "core/base.rb" => "module Core\n  class Base\n    def helper(x) = x + 1\n  end\nend\n",
+      "svc/service.rb" => "module Svc\n  class Service\n    def run(b)\n      Core::Base.new.helper(b)\n    end\n  end\nend\n",
+      "leaf/a.rb" => "module LeafA\n  class Worker\n    def work(n) = n * 2\n  end\nend\n",
+      "leaf/b.rb" => "module LeafB\n  class Worker\n    def work(n) = n * 3\n  end\nend\n",
+      "leaf/c.rb" => "module LeafC\n  class Worker\n    def work(n) = n * 4\n  end\nend\n"
+    )
+
+    assert_same.call(invoke.call(["--cache", cache_dir]), invoke.call, "cold cache")
+    assert_same.call(invoke.call(["--cache", cache_dir]), invoke.call, "warm hit")
+
+    write_files.call("leaf/a.rb" => "module LeafA\n  class Worker\n    def work(n)\n      if n > 0\n        if n > 1\n          if n > 2\n            if n > 3\n              return n\n            end\n          end\n        end\n      end\n      n * 2\n    end\n  end\nend\n")
+    assert_same.call(invoke.call(["--cache", cache_dir, "--changed", "leaf/a.rb"]), invoke.call, "leaf edit")
+
+    write_files.call("leaf/b.rb" => "module LeafB\n  class Worker\n    def work(n) = n + 100\n  end\nend\n")
+    assert_same.call(invoke.call(["--cache", cache_dir]), invoke.call, "external edit without --changed")
+
+    write_files.call("core/base.rb" => "module Core\n  class Base\n    def helper(x)\n      s = 0\n      x.times { |i| x.times { |j| s += i + j } }\n      s\n    end\n  end\nend\n")
+    assert_same.call(invoke.call(["--cache", cache_dir, "--changed", "core/base.rb"]), invoke.call, "dependency edit")
+
+    write_files.call("leaf/d.rb" => "module LeafD\n  class Extra\n    def ping = 1\n  end\nend\n")
+    assert_same.call(invoke.call(["--cache", cache_dir, "--changed", "leaf/d.rb"]), invoke.call, "file addition")
+    File.delete(File.join(root, "leaf/d.rb"))
+    assert_same.call(invoke.call(["--cache", cache_dir, "--changed", "leaf/d.rb"]), invoke.call, "file deletion")
+
+    assert_same.call(invoke.call(["--cache", cache_dir, "--rules", "CC001,MNT001"]), invoke.call(["--rules", "CC001,MNT001"]), "selected rules change")
+    Dir.children(cache_dir).each { |f| File.write(File.join(cache_dir, f), "{corrupt json") }
+    assert_same.call(invoke.call(["--cache", cache_dir]), invoke.call, "corrupted cache fallback")
+  end
+end
+
 failures = 0
 TESTS.each do |name, blk|
   blk.call

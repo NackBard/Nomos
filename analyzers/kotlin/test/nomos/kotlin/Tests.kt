@@ -26,6 +26,7 @@ fun main(args: Array<String>) {
     test("practices switch off rules outside them", ::practices)
     test("a string template is one token and a comment is not code", ::tokens)
     test("numbers are written as JavaScript writes them", ::numbers)
+    test("incremental cache matches clean runs byte-for-byte", ::incrementalCache)
     println("$passed passed, $failed failed")
     exitProcess(if (failed == 0) 0 else 1)
 }
@@ -210,4 +211,65 @@ private fun numbers() {
     check(Json.number(1.0) == "1") { Json.number(1.0) }
     check(Json.number(0.6667) == "0.6667") { Json.number(0.6667) }
     check(Text.fixed(0.125, 2) == "0.13") { Text.fixed(0.125, 2) }
+}
+
+private fun writeKt(root: Path, rel: String, content: String) {
+    val full = root.resolve(rel)
+    Files.createDirectories(full.parent)
+    Files.writeString(full, content, Charsets.UTF_8)
+}
+
+private fun assertSameKt(label: String, tmp: Path, root: Path, cacheDir: Path, changed: String? = null, rules: String? = null) {
+    val sarifInc = tmp.resolve("inc.sarif")
+    val sarifClean = tmp.resolve("clean.sarif")
+    Files.deleteIfExists(sarifInc)
+    Files.deleteIfExists(sarifClean)
+    val incArgs = arrayListOf("analyze", "--root", root.toString(), "--sarif", sarifInc.toString(), "--cache", cacheDir.toString())
+    if (changed != null) incArgs.addAll(listOf("--changed", changed))
+    if (rules != null) incArgs.addAll(listOf("--rules", rules))
+    val cleanArgs = arrayListOf("analyze", "--root", root.toString(), "--sarif", sarifClean.toString())
+    if (rules != null) cleanArgs.addAll(listOf("--rules", rules))
+    val inc = run(*incArgs.toTypedArray())
+    val clean = run(*cleanArgs.toTypedArray())
+    check(inc.code == clean.code) { "$label: exit code ${inc.code} vs ${clean.code}: ${inc.err}" }
+    val normInc = inc.out.replace(Regex("\"sarifFile\": \"[^\"]*\""), "\"sarifFile\": \"<SARIF>\"")
+    val normClean = clean.out.replace(Regex("\"sarifFile\": \"[^\"]*\""), "\"sarifFile\": \"<SARIF>\"")
+    check(normInc == normClean) { "$label: facts differ" }
+    check(Files.readString(sarifInc, Charsets.UTF_8) == Files.readString(sarifClean, Charsets.UTF_8)) { "$label: sarif differs" }
+}
+
+private fun incrementalCache() {
+    val m = Facts.manifest()
+    check(m["schemaVersion"] == "1.3.0") { "manifest ${m["schemaVersion"]}" }
+    check(Json.obj(m["capabilities"])["incremental"] == true) { "capabilities.incremental" }
+
+    val tmp = Files.createTempDirectory("nomos-kt-inc-")
+    val root = tmp.resolve("proj")
+    val cacheDir = tmp.resolve("cache")
+    writeKt(root, "core/Base.kt", "package core\nclass Base { fun helper(x: Int): Int = x + 1 }\n")
+    writeKt(root, "svc/Service.kt", "package svc\nimport core.Base\nclass Service { fun go(b: Base): Int = b.helper(1) }\n")
+    writeKt(root, "leafa/A.kt", "package leafa\nfun workA(n: Int): Int = n * 2\n")
+    writeKt(root, "leafb/B.kt", "package leafb\nfun workB(n: Int): Int = n * 3\n")
+    writeKt(root, "leafc/C.kt", "package leafc\nfun workC(n: Int): Int = n * 4\n")
+
+    assertSameKt("cold cache", tmp, root, cacheDir)
+    assertSameKt("warm hit", tmp, root, cacheDir)
+
+    writeKt(root, "leafa/A.kt", "package leafa\nfun workA(n: Int): Int { if (n > 0) { if (n > 1) { if (n > 2) { if (n > 3) return n } } }; return n * 2 }\n")
+    assertSameKt("leaf edit", tmp, root, cacheDir, changed = "leafa/A.kt")
+
+    writeKt(root, "leafb/B.kt", "package leafb\nfun workB(n: Int): Int = n + 100\n")
+    assertSameKt("external edit", tmp, root, cacheDir)
+
+    writeKt(root, "core/Base.kt", "package core\nclass Base { fun helper(x: Int): Int { var s = 0; for (i in 0 until x) { for (j in 0 until x) { s += i + j } }; return s } }\n")
+    assertSameKt("dependency edit", tmp, root, cacheDir, changed = "core/Base.kt")
+
+    writeKt(root, "leafd/D.kt", "package leafd\nfun ping(): Int = 1\n")
+    assertSameKt("file addition", tmp, root, cacheDir, changed = "leafd/D.kt")
+    Files.delete(root.resolve("leafd/D.kt"))
+    assertSameKt("file deletion", tmp, root, cacheDir, changed = "leafd/D.kt")
+
+    assertSameKt("selected rules", tmp, root, cacheDir, rules = "CC001,MNT001")
+    Files.list(cacheDir).use { s -> s.forEach { Files.writeString(it, "{corrupt", Charsets.UTF_8) } }
+    assertSameKt("corrupted cache fallback", tmp, root, cacheDir)
 }

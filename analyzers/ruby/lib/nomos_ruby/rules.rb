@@ -19,6 +19,8 @@ module NomosRuby
     MNT002 MNT003 MNT004 OOP002 OOP003 OOP004 OOP005 PRN007 SEC001 SEC003 STR002 STR003
   ].freeze
 
+  GLOBAL_RULES = %w[DSN001 DSN002 DSN003 DSN006 MNT003 MNT004].to_set.freeze
+
   def self.fingerprint(f)
     Digest::SHA256.hexdigest("#{f.rule}|#{f.place.file}|#{f.entity}|#{f.message}")[0, 16]
   end
@@ -31,14 +33,15 @@ module NomosRuby
   class Run
     include Texts
 
-    attr_accessor :p, :config, :edges, :graphs, :estimates, :findings, :rule, :ran, :active, :coverage
+    attr_accessor :p, :config, :edges, :graphs, :estimates, :findings, :rule, :ran, :active, :coverage, :only_modules
 
-    def initialize(p, config, edges, graphs, estimates)
+    def initialize(p, config, edges, graphs, estimates, only_modules = nil)
       @p = p
       @config = config
       @edges = edges
       @graphs = graphs
       @estimates = estimates
+      @only_modules = only_modules
       @findings = []
       @rule = nil
       @ran = {}
@@ -46,7 +49,13 @@ module NomosRuby
       @coverage = nil
     end
 
+    def in_scope?(ns)
+      @only_modules.nil? || @only_modules.include?(ns.id)
+    end
+
     def applies?(ns)
+      return false unless in_scope?(ns)
+
       paradigms = @rule["paradigms"]
       paradigms.empty? || paradigms.any? { |x| @active.fetch(ns.id, []).include?(x) }
     end
@@ -448,15 +457,22 @@ module NomosRuby
       end
     end
 
-    def normalized(file, ids)
+    def normalize_file_tokens(file)
       file.tokens.reject { |t| file.import_lines.include?(t.line) }.map do |t|
         text = case t.kind
                when "name" then "$id"
                when "number", "string" then "$lit"
                else t.text
                end
+        [text, t.line]
+      end
+    end
+
+    def normalized(file, ids)
+      source = file.normalized_tokens || normalize_file_tokens(file)
+      source.map do |text, line|
         ids[text] ||= ids.size + 1
-        [ids[text], t.line]
+        [ids[text], line]
       end
     end
 
@@ -633,6 +649,7 @@ module NomosRuby
       by_file = r.p.functions.values.group_by(&:file)
       r.p.files.each do |file|
         next unless file.tree
+        next unless r.in_scope?(file.module)
 
         ns = file.module
         functions = by_file.fetch(file, []).sort_by { |f| f.node.location.start_line }
@@ -708,6 +725,7 @@ module NomosRuby
 
     def sec003(r)
       r.p.modules.each do |ns|
+        next unless r.in_scope?(ns)
         Paradigms.module_functions(ns).each do |f|
           inner = Set.new
           Metrics.walk_body(f) do |n|

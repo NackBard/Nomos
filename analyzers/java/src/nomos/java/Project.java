@@ -118,10 +118,18 @@ final class Project {
         return false;
     }
 
-    void load(List<String> include, List<String> exclude) throws IOException {
+    List<Path> discover(List<String> include, List<String> exclude) throws IOException {
         List<Path> found = new ArrayList<>();
         walk(root, include, exclude, found);
         found.sort((a, b) -> relative(a).compareTo(relative(b)));
+        return found;
+    }
+
+    void load(List<String> include, List<String> exclude) throws IOException {
+        loadFiles(discover(include, exclude));
+    }
+
+    void loadFiles(List<Path> found) throws IOException {
         for (Path full : found) addFile(full);
         compile();
     }
@@ -206,7 +214,10 @@ final class Project {
             SourceFile f = byObject.get(d.getSource().toUri());
             if (f == null) return;
             if (parsing[0]) f.broken = true;
-            else unresolved++;
+            else {
+                unresolved++;
+                f.unresolved++;
+            }
         };
         StandardJavaFileManager manager = compiler.getStandardFileManager(listener, null, StandardCharsets.UTF_8);
         List<String> options = List.of("-proc:none", "-implicit:none", "-nowarn", "-Xlint:none", "-XDshould-stop.ifError=FLOW", "-XDshould-stop.ifNoError=FLOW",

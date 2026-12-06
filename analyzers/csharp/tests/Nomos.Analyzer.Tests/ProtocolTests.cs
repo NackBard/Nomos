@@ -59,7 +59,8 @@ public class ProtocolTests
         var rules = manifest.RootElement.GetProperty("capabilities").GetProperty("supportedRules").EnumerateArray().Select(r => r.GetString()).ToList();
         Assert.Contains("CS.NAM001", rules);
         Assert.DoesNotContain("CC005", rules);
-        Assert.Equal("1.2.0", manifest.RootElement.GetProperty("schemaVersion").GetString());
+        Assert.Equal("1.3.0", manifest.RootElement.GetProperty("schemaVersion").GetString());
+        Assert.True(manifest.RootElement.GetProperty("capabilities").GetProperty("incremental").GetBoolean());
         Assert.Equal(["**/*.cs"], manifest.RootElement.GetProperty("files").EnumerateArray().Select(f => f.GetString()));
     }
 
@@ -153,5 +154,58 @@ public class ProtocolTests
 
         Assert.Equal(3, code);
         Assert.Empty(stdout);
+    }
+
+    [Fact]
+    public void Analyze_IncrementalCache_MatchesCleanRunByteForByte()
+    {
+        var output = Directory.CreateTempSubdirectory().FullName;
+        var work = Path.Combine(output, "proj");
+        var cache = Path.Combine(output, "cache");
+        CopyDirectory(Sample, work);
+        var config = Path.Combine(work, "nomos.json");
+
+        var (cleanCode, cleanFacts) = Run(output, "analyze", "--root", work, "--config", config, "--sarif", "same.sarif");
+        var cleanSarif = File.ReadAllText(Path.Combine(output, "same.sarif"));
+        Assert.Equal(0, cleanCode);
+
+        // Cold cache write
+        var (coldCode, coldFacts) = Run(output, "analyze", "--root", work, "--config", config, "--sarif", "same.sarif", "--cache", cache);
+        Assert.Equal(cleanCode, coldCode);
+        Assert.Equal(cleanFacts, coldFacts);
+        Assert.Equal(cleanSarif, File.ReadAllText(Path.Combine(output, "same.sarif")));
+
+        // Warm cache hit with a different --sarif path
+        var (warmCode, warmFacts) = Run(output, "analyze", "--root", work, "--config", config, "--sarif", "warm.sarif", "--cache", cache);
+        Assert.Equal(cleanCode, warmCode);
+        Assert.Equal(cleanFacts.Replace("\"same.sarif\"", "\"warm.sarif\""), warmFacts);
+        Assert.Equal(cleanSarif, File.ReadAllText(Path.Combine(output, "warm.sarif")));
+
+        // Edit one file with --changed
+        var target = Directory.EnumerateFiles(work, "*.cs", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal).First();
+        var relTarget = Path.GetRelativePath(work, target).Replace('\\', '/');
+        File.AppendAllText(target, "\n// edited\n");
+        var (clean2Code, clean2Facts) = Run(output, "analyze", "--root", work, "--config", config, "--sarif", "clean2.sarif");
+        var clean2Sarif = File.ReadAllText(Path.Combine(output, "clean2.sarif"));
+        var (incCode, incFacts) = Run(output, "analyze", "--root", work, "--config", config, "--sarif", "clean2.sarif", "--cache", cache, "--changed", relTarget);
+        Assert.Equal(clean2Code, incCode);
+        Assert.Equal(clean2Facts, incFacts);
+        Assert.Equal(clean2Sarif, File.ReadAllText(Path.Combine(output, "clean2.sarif")));
+
+        // Corrupted cache falls back cleanly
+        foreach (var file in Directory.EnumerateFiles(cache, "*.json")) File.WriteAllText(file, "{corrupt");
+        var (recoverCode, recoverFacts) = Run(output, "analyze", "--root", work, "--config", config, "--sarif", "clean2.sarif", "--cache", cache);
+        Assert.Equal(clean2Code, recoverCode);
+        Assert.Equal(clean2Facts, recoverFacts);
+        Assert.Equal(clean2Sarif, File.ReadAllText(Path.Combine(output, "clean2.sarif")));
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.EnumerateFiles(source))
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+        foreach (var dir in Directory.EnumerateDirectories(source))
+            CopyDirectory(dir, Path.Combine(destination, Path.GetFileName(dir)));
     }
 }

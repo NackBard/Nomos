@@ -28,7 +28,7 @@ public final class Main {
 
     static int usage(PrintStream err, String message) {
         err.println(message);
-        err.println("Usage: nomos-java manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>]");
+        err.println("Usage: nomos-java manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>] [--cache <dir>] [--changed <list>]");
         return USAGE;
     }
 
@@ -56,7 +56,7 @@ public final class Main {
         Map<String, String> values = new HashMap<>();
         for (int i = 0; i < args.size(); i += 2) {
             if (i + 1 >= args.size()) return usage(err, "Missing value for " + args.get(i));
-            if (!Set.of("--root", "--sarif", "--config", "--rules", "--files").contains(args.get(i))) return usage(err, "Unknown option: " + args.get(i));
+            if (!Set.of("--root", "--sarif", "--config", "--rules", "--files", "--cache", "--changed").contains(args.get(i))) return usage(err, "Unknown option: " + args.get(i));
             values.put(args.get(i), args.get(i + 1)); // --files is ignored: the analyzer always reads the whole root (partialAnalysis = false)
         }
         String root = values.get("--root");
@@ -82,10 +82,16 @@ public final class Main {
                 selected.add(rule);
             }
         }
-        List<List<String>> scope = config.scope();
-        Project project = new Project(Path.of(root));
-        project.load(scope.get(0), scope.get(1));
-        Facts.Result result = Facts.analyze(project, values.get("--sarif"), selected, config);
+        Facts.Result result;
+        String cacheDir = values.get("--cache");
+        if (cacheDir != null && !cacheDir.isEmpty()) {
+            result = Cache.analyzeWithCache(Path.of(root), values.get("--sarif"), selected, config, Path.of(cacheDir), Cache.parseChangedList(values.get("--changed")));
+        } else {
+            List<List<String>> scope = config.scope();
+            Project project = new Project(Path.of(root));
+            project.load(scope.get(0), scope.get(1));
+            result = Facts.analyze(project, values.get("--sarif"), selected, config);
+        }
         out.print(result.facts);
         out.flush();
         return result.partial ? PARTIAL : SUCCESS; // findings never change the exit code, only an incomplete result does

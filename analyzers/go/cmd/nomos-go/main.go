@@ -20,12 +20,12 @@ const (
 )
 
 func usage(message string) int {
-	fmt.Fprintf(os.Stderr, "%s\nUsage: %s manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>]\n", message, analyzer.Name)
+	fmt.Fprintf(os.Stderr, "%s\nUsage: %s manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>] [--cache <dir>] [--changed <list>]\n", message, analyzer.Name)
 	return usageError
 }
 
 func analyze(args []string) int {
-	var root, sarif, config, rules string
+	var root, sarif, config, rules, cacheDir, changed string
 	for i := 0; i < len(args); i += 2 {
 		if i+1 >= len(args) {
 			return usage("Missing value for " + args[i])
@@ -40,6 +40,10 @@ func analyze(args []string) int {
 			config = value
 		case "--rules":
 			rules = value
+		case "--cache":
+			cacheDir = value
+		case "--changed":
+			changed = value
 		case "--files": // this analyzer always reads the whole root (partialAnalysis = false)
 		default:
 			return usage("Unknown option: " + args[i])
@@ -77,20 +81,35 @@ func analyze(args []string) int {
 			selected[id] = true
 		}
 	}
-	include, exclude := settings.Scope()
-	project, err := analyzer.Load(root, include, exclude)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		return unexpected
-	}
-	if len(project.Files) == 0 {
-		fmt.Fprintln(os.Stderr, "error: no Go files under", root)
-		return badInput
-	}
-	result, err := analyzer.Analyze(project, analyzer.Options{Root: root, Sarif: sarif, Selected: selected, Config: settings})
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		return unexpected
+	opts := analyzer.Options{Root: root, Sarif: sarif, Selected: selected, Config: settings}
+	var result *analyzer.Result
+	if cacheDir != "" {
+		var empty bool
+		result, empty, err = analyzer.AnalyzeWithCache(root, opts, cacheDir, analyzer.ParseChangedList(changed))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return unexpected
+		}
+		if empty {
+			fmt.Fprintln(os.Stderr, "error: no Go files under", root)
+			return badInput
+		}
+	} else {
+		include, exclude := settings.Scope()
+		project, loadErr := analyzer.Load(root, include, exclude)
+		if loadErr != nil {
+			fmt.Fprintln(os.Stderr, "error:", loadErr)
+			return unexpected
+		}
+		if len(project.Files) == 0 {
+			fmt.Fprintln(os.Stderr, "error: no Go files under", root)
+			return badInput
+		}
+		result, err = analyzer.Analyze(project, opts)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return unexpected
+		}
 	}
 	os.Stdout.Write(result.Facts)
 	if result.Partial {

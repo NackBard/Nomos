@@ -59,10 +59,18 @@ class Project(root: Path) {
 
     fun relative(full: Path): String = root.relativize(full.toAbsolutePath().normalize()).toString().replace('\\', '/')
 
-    fun load(include: List<String>, exclude: List<String>) {
+    fun discover(include: List<String>, exclude: List<String>): List<Path> {
         val found = ArrayList<Path>()
         walk(root, include, exclude, found)
         found.sortWith { a, b -> relative(a).compareTo(relative(b)) }
+        return found
+    }
+
+    fun load(include: List<String>, exclude: List<String>) {
+        loadFiles(discover(include, exclude))
+    }
+
+    fun loadFiles(found: List<Path>) {
         for (full in found) files.add(SourceFile(relative(full), readSource(full)))
         if (files.isNotEmpty()) parse()
         for (f in files) {

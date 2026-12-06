@@ -20,7 +20,7 @@ public static class Program
     private const int BadInput = 3;
     private const int Partial = 4;
     private const string Name = "nomos-csharp";
-    private const string SchemaVersion = "1.2.0";
+    private const string SchemaVersion = "1.3.0";
 
     /// <summary>Runs the analyzer.</summary>
     /// <param name="args">Command-line arguments.</param>
@@ -52,7 +52,7 @@ public static class Program
 
     private static int Usage(string message)
     {
-        Console.Error.WriteLine($"{message}\nUsage: {Name} manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>]");
+        Console.Error.WriteLine($"{message}\nUsage: {Name} manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>] [--cache <dir>] [--changed <paths>]");
         return UsageError;
     }
 
@@ -73,6 +73,7 @@ public static class Program
                 supportedRules = descriptors.Select(d => d.Id).ToList(),
                 partialAnalysis = false,
                 sarif = true,
+                incremental = true,
             },
             rules = descriptors.Select(d => new { id = d.Id, category = d.Category, paradigms = d.Paradigms.Order(StringComparer.Ordinal).ToList(), title = d.Title }).ToList(),
         };
@@ -82,7 +83,7 @@ public static class Program
 
     private static async Task<int> AnalyzeAsync(string[] args)
     {
-        string? root = null, sarif = null, config = null, rules = null;
+        string? root = null, sarif = null, config = null, rules = null, cacheDir = null, changed = null;
         for (var i = 0; i < args.Length; i += 2)
         {
             if (i + 1 >= args.Length) return Usage($"Missing value for {args[i]}");
@@ -93,6 +94,8 @@ public static class Program
                 case "--sarif": sarif = value; break;
                 case "--config": config = value; break;
                 case "--rules": rules = value; break;
+                case "--cache": cacheDir = value; break;
+                case "--changed": changed = value; break;
                 // Accepted by every analyzer in the protocol; this one analyzes the whole root (partialAnalysis = false).
                 case "--files": break;
                 default: return Usage($"Unknown option: {args[i]}");
@@ -111,6 +114,35 @@ public static class Program
         var selected = rules?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var unknown = selected?.FirstOrDefault(id => catalog.Analyzers.All(a => a.Descriptor.Id != id));
         if (unknown is not null) return Usage($"Unknown rule: {unknown}");
+
+        string? cacheFile = null;
+        string? configFingerprint = null;
+        List<IncrementalCache.FileStamp>? fileStamps = null;
+        if (cacheDir is not null)
+        {
+            var discovered = IncrementalCache.DiscoverSources(root, settings);
+            if (discovered.Count == 0)
+            {
+                await Console.Error.WriteLineAsync($"error: no C# files under {root}").ConfigureAwait(false);
+                return BadInput;
+            }
+            cacheFile = IncrementalCache.CacheFilePath(cacheDir, root);
+            configFingerprint = IncrementalCache.ComputeConfigFingerprint(Version, config, selected, settings, root, sarif is not null);
+            var cached = IncrementalCache.TryRead(cacheFile, Version, configFingerprint);
+            var changedHint = IncrementalCache.ParseChanged(changed);
+            var (isHit, stamps) = IncrementalCache.VerifyFiles(discovered, cached, changedHint);
+            fileStamps = stamps;
+            if (isHit && cached is not null)
+            {
+                if (sarif is not null && cached.SarifJson is not null)
+                {
+                    await File.WriteAllTextAsync(sarif, cached.SarifJson, new UTF8Encoding(false)).ConfigureAwait(false);
+                }
+                WriteStdout(IncrementalCache.RewriteSarifPath(cached.FactsJson, cached.SarifFile, sarif));
+                return cached.Partial ? Partial : Success;
+            }
+        }
+
         var running = selected is null ? catalog : catalog.Filter(d => selected.Contains(d.Id, StringComparer.Ordinal));
         var result = await new AnalysisEngine(running).RunAsync(new AnalysisRequest { Path = root, Config = settings }).ConfigureAwait(false);
         if (result.Model is not { Files.Count: > 0 })
@@ -135,15 +167,33 @@ public static class Program
                 .ToDictionary(o => o.Key, o => o.Value, StringComparer.Ordinal),
             Coverage = coverage,
         };
+        string? sarifJson = null;
         if (sarif is not null)
         {
-            await using var stream = new StreamWriter(sarif, append: false, new UTF8Encoding(false));
-            SarifProfileWriter.Write(result, options, stream);
+            using var writer = new StringWriter();
+            SarifProfileWriter.Write(result, options, writer);
+            sarifJson = writer.ToString();
+            await File.WriteAllTextAsync(sarif, sarifJson, new UTF8Encoding(false)).ConfigureAwait(false);
         }
 
-        WriteStdout(FactsWriter.Write(result, options));
+        var factsJson = FactsWriter.Write(result, options);
+        var isPartial = result.Model.Files.Any(f => f.HasSyntaxErrors);
+        if (cacheFile is not null && configFingerprint is not null && fileStamps is not null)
+        {
+            IncrementalCache.Save(cacheFile, new IncrementalCache.CacheEntry(
+                FormatVersion: 1,
+                AnalyzerVersion: Version,
+                ConfigFingerprint: configFingerprint,
+                Files: fileStamps,
+                SarifFile: sarif,
+                FactsJson: factsJson,
+                SarifJson: sarifJson,
+                Partial: isPartial));
+        }
+
+        WriteStdout(factsJson);
         // Findings never change the exit code; only an incomplete result does (docs/ARCHITECTURE.md, exit code 4).
-        return result.Model.Files.Any(f => f.HasSyntaxErrors) ? Partial : Success;
+        return isPartial ? Partial : Success;
     }
 
     /// <summary>The report named by MNT004, relative to the root; absent or missing means no coverage input.</summary>

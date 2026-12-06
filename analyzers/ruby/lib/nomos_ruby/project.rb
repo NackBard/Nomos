@@ -11,7 +11,7 @@ module NomosRuby
   GLOBAL = "(global)"
 
   SourceFile = Struct.new(:path, :text, :lines, :loc, :tokens, :directives, :import_lines, :tree, :broken, :line_texts,
-                          :comment_lines, :module, :index, :comments, keyword_init: true) do
+                          :comment_lines, :module, :index, :comments, :normalized_tokens, keyword_init: true) do
     # Identity, not the value of all fields: a file is a hash key in many places, and its text and tokens are large.
     def hash
       object_id.hash
@@ -313,7 +313,7 @@ module NomosRuby
       full.delete_prefix(@root).delete_prefix("/")
     end
 
-    def load(include, exclude)
+    def discover(include, exclude)
       found = []
       walk = lambda do |folder|
         entries = begin
@@ -335,6 +335,14 @@ module NomosRuby
       end
       walk.call(@root)
       found.sort_by! { |f| relative(f) }
+      found
+    end
+
+    def load(include, exclude)
+      load_files(discover(include, exclude))
+    end
+
+    def load_files(found)
       found.each_with_index { |full, i| add_file(full, i) }
       @files.each { |f| collect(f) }
       shape

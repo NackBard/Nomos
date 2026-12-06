@@ -111,7 +111,7 @@ func TestManifestDeclaresTheFilesItReads(t *testing.T) {
 	if err := json.Unmarshal(text, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.SchemaVersion != "1.2.0" || !reflect.DeepEqual(manifest.Files, []string{"**/*.go"}) {
+	if manifest.SchemaVersion != "1.3.0" || !reflect.DeepEqual(manifest.Files, []string{"**/*.go"}) {
 		t.Errorf("manifest: schemaVersion %q, files %v", manifest.SchemaVersion, manifest.Files)
 	}
 }

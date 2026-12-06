@@ -178,25 +178,30 @@ module NomosRuby
   end
 
   def self.build_graphs(project, edges)
+    summary = project.modules.map { |ns| [ns.id, ns, ns.types.map(&:id) + ns.functions.map(&:id)] }
+    build_graphs_from_summary(summary, edges)
+  end
+
+  def self.build_graphs_from_summary(modules, edges)
     g = Graphs.new
-    project.modules.each do |ns|
-      g.modules.node(ns.id)
-      g.runtime_modules.node(ns.id)
-      (ns.types + ns.functions).each do |unit|
-        g.module_of[unit.id] = ns
-        g.units.node(unit.id)
-        g.runtime_units.node(unit.id)
+    modules.each do |mod_id, mod_ref, unit_ids|
+      g.modules.node(mod_id)
+      g.runtime_modules.node(mod_id)
+      unit_ids.each do |unit_id|
+        g.module_of[unit_id] = mod_ref
+        g.units.node(unit_id)
+        g.runtime_units.node(unit_id)
       end
     end
     edges.each do |e|
       next if e.external
 
       pairs = e.type_only ? [[g.units, g.modules]] : [[g.units, g.modules], [g.runtime_units, g.runtime_modules]]
-      pairs.each do |units, modules|
+      pairs.each do |units, mods|
         units.edge(e.source, e.to)
         a = g.module_of[e.source]
         b = g.module_of[e.to]
-        modules.edge(a.id, b.id) if a && b && !a.equal?(b)
+        mods.edge(a.id, b.id) if a && b && a.id != b.id
       end
     end
     g.units.succ.each_key { |unit| g.radius[unit] = reach(g.units, unit) }

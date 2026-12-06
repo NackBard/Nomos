@@ -15,7 +15,7 @@ object Main {
 
     fun usage(err: PrintStream, message: String): Int {
         err.println(message)
-        err.println("Usage: nomos-kotlin manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>]")
+        err.println("Usage: nomos-kotlin manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>] [--cache <dir>] [--changed <list>]")
         return USAGE
     }
 
@@ -46,7 +46,7 @@ object Main {
         var i = 0
         while (i < args.size) {
             if (i + 1 >= args.size) return usage(err, "Missing value for ${args[i]}")
-            if (args[i] !in setOf("--root", "--sarif", "--config", "--rules", "--files")) return usage(err, "Unknown option: ${args[i]}")
+            if (args[i] !in setOf("--root", "--sarif", "--config", "--rules", "--files", "--cache", "--changed")) return usage(err, "Unknown option: ${args[i]}")
             values[args[i]] = args[i + 1] // --files is ignored: the analyzer always reads the whole root (partialAnalysis = false)
             i += 2
         }
@@ -73,10 +73,15 @@ object Main {
             }
             selected = set
         }
-        val (include, exclude) = config.scope()
-        val project = Project(Path.of(root))
-        project.load(include, exclude)
-        val result = Facts.analyze(project, values["--sarif"], selected, config)
+        val cacheDir = values["--cache"]
+        val result = if (!cacheDir.isNullOrEmpty()) {
+            Cache.analyzeWithCache(Path.of(root), values["--sarif"], selected, config, Path.of(cacheDir), Cache.parseChangedList(values["--changed"]))
+        } else {
+            val (include, exclude) = config.scope()
+            val project = Project(Path.of(root))
+            project.load(include, exclude)
+            Facts.analyze(project, values["--sarif"], selected, config)
+        }
         out.print(result.facts)
         out.flush()
         return if (result.partial) PARTIAL else SUCCESS // findings never change the exit code, only an incomplete result does

@@ -34,4 +34,26 @@ final class Directives {
         for (String id : ids) if (id.equals("*") || id.equalsIgnoreCase(rule)) return true;
         return false;
     }
+
+    Map<String, Object> toJson() {
+        List<Object> lineEntries = new ArrayList<>();
+        List<Integer> keys = new ArrayList<>(lines.keySet());
+        keys.sort(null);
+        for (Integer k : keys) lineEntries.add(List.of(k, new ArrayList<>(lines.get(k))));
+        return Json.obj("file", new ArrayList<>(file), "lines", lineEntries);
+    }
+
+    static Directives fromJson(Map<String, Object> data) {
+        Directives d = new Directives();
+        for (Object item : Json.array(data.get("file"))) if (item instanceof String s) d.file.add(s);
+        for (Object entry : Json.array(data.get("lines"))) {
+            List<Object> pair = Json.array(entry);
+            if (pair.size() == 2 && pair.get(0) instanceof Number n) {
+                List<String> ids = new ArrayList<>();
+                for (Object id : Json.array(pair.get(1))) if (id instanceof String s) ids.add(s);
+                d.lines.put(n.intValue(), ids);
+            }
+        }
+        return d;
+    }
 }

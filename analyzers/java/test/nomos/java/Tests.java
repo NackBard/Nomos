@@ -38,6 +38,7 @@ public final class Tests {
         test("practices switch off rules outside them", Tests::practices);
         test("a text block is one token and a comment is not code", Tests::tokens);
         test("numbers are written as JavaScript writes them", Tests::numbers);
+        test("incremental cache matches clean runs byte-for-byte", Tests::incrementalCache);
         System.out.println(passed + " passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -218,5 +219,68 @@ public final class Tests {
         check(Json.number(1.0).equals("1"), Json.number(1.0));
         check(Json.number(0.6667).equals("0.6667"), Json.number(0.6667));
         check(Text.fixed(0.125, 2).equals("0.13"), Text.fixed(0.125, 2));
+    }
+
+    private static void incrementalCache() throws Exception {
+        Map<String, Object> m = Facts.manifest();
+        check("1.3.0".equals(m.get("schemaVersion")), "manifest 1.3.0");
+        check(Boolean.TRUE.equals(Json.object(m.get("capabilities")).get("incremental")), "capabilities.incremental");
+
+        Path tmp = Files.createTempDirectory("nomos-java-inc-");
+        Path root = tmp.resolve("proj");
+        Path cacheDir = tmp.resolve("cache");
+        writeJava(root, "core/Base.java", "package core;\npublic class Base { public int helper(int x) { return x + 1; } }\n");
+        writeJava(root, "svc/Service.java", "package svc;\nimport core.Base;\npublic class Service { public int go(Base b) { return b.helper(1); } }\n");
+        writeJava(root, "leafa/A.java", "package leafa;\npublic class A { public int work(int n) { return n * 2; } }\n");
+        writeJava(root, "leafb/B.java", "package leafb;\npublic class B { public int work(int n) { return n * 3; } }\n");
+        writeJava(root, "leafc/C.java", "package leafc;\npublic class C { public int work(int n) { return n * 4; } }\n");
+
+        assertSameJava("cold cache", tmp, root, cacheDir, null, null);
+        assertSameJava("warm hit", tmp, root, cacheDir, null, null);
+
+        writeJava(root, "leafa/A.java", "package leafa;\npublic class A { public int work(int n) { if (n > 0) { if (n > 1) { if (n > 2) { if (n > 3) return n; } } } return n * 2; } }\n");
+        assertSameJava("leaf edit", tmp, root, cacheDir, "leafa/A.java", null);
+
+        writeJava(root, "leafb/B.java", "package leafb;\npublic class B { public int work(int n) { return n + 100; } }\n");
+        assertSameJava("external edit", tmp, root, cacheDir, null, null);
+
+        writeJava(root, "core/Base.java", "package core;\npublic class Base { public int helper(int x) { int s = 0; for (int i = 0; i < x; i++) { for (int j = 0; j < x; j++) s += i + j; } return s; } }\n");
+        assertSameJava("dependency edit", tmp, root, cacheDir, "core/Base.java", null);
+
+        writeJava(root, "leafd/D.java", "package leafd;\npublic class D { public int ping() { return 1; } }\n");
+        assertSameJava("file addition", tmp, root, cacheDir, "leafd/D.java", null);
+        Files.delete(root.resolve("leafd/D.java"));
+        assertSameJava("file deletion", tmp, root, cacheDir, "leafd/D.java", null);
+
+        assertSameJava("selected rules", tmp, root, cacheDir, null, "CC001,MNT001");
+        try (var stream = Files.list(cacheDir)) {
+            for (Path f : stream.toList()) Files.writeString(f, "{corrupt", StandardCharsets.UTF_8);
+        }
+        assertSameJava("corrupted cache fallback", tmp, root, cacheDir, null, null);
+    }
+
+    private static void writeJava(Path root, String rel, String content) throws IOException {
+        Path full = root.resolve(rel);
+        Files.createDirectories(full.getParent());
+        Files.writeString(full, content, StandardCharsets.UTF_8);
+    }
+
+    private static void assertSameJava(String label, Path tmp, Path root, Path cacheDir, String changed, String rules) throws IOException {
+        Path sarifInc = tmp.resolve("inc.sarif");
+        Path sarifClean = tmp.resolve("clean.sarif");
+        Files.deleteIfExists(sarifInc);
+        Files.deleteIfExists(sarifClean);
+        List<String> incArgs = new ArrayList<>(List.of("analyze", "--root", root.toString(), "--sarif", sarifInc.toString(), "--cache", cacheDir.toString()));
+        if (changed != null) incArgs.addAll(List.of("--changed", changed));
+        if (rules != null) incArgs.addAll(List.of("--rules", rules));
+        List<String> cleanArgs = new ArrayList<>(List.of("analyze", "--root", root.toString(), "--sarif", sarifClean.toString()));
+        if (rules != null) cleanArgs.addAll(List.of("--rules", rules));
+        var inc = run(incArgs.toArray(String[]::new));
+        var clean = run(cleanArgs.toArray(String[]::new));
+        check(inc.code() == clean.code(), label + ": exit code " + inc.code() + " vs " + clean.code());
+        String normInc = inc.out().replaceAll("\"sarifFile\": \"[^\"]*\"", "\"sarifFile\": \"<SARIF>\"");
+        String normClean = clean.out().replaceAll("\"sarifFile\": \"[^\"]*\"", "\"sarifFile\": \"<SARIF>\"");
+        check(normInc.equals(normClean), label + ": facts differ");
+        check(Files.readString(sarifInc, StandardCharsets.UTF_8).equals(Files.readString(sarifClean, StandardCharsets.UTF_8)), label + ": sarif differs");
     }
 }

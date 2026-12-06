@@ -35,6 +35,7 @@ type File struct {
 	Path        string
 	Lines, Loc  int
 	Tokens      []Token
+	CloneTokens []cloneToken
 	Directives  *directives
 	ImportLines map[int]bool
 	AST         *ast.File
@@ -173,15 +174,10 @@ func anyGlob(patterns []string, value string) bool {
 	return false
 }
 
-// Load parses and type-checks the Go files under root. Test files, vendor and testdata are not the analyzed program.
-func Load(root string, include, exclude []string) (*Project, error) {
-	p := &Project{
-		Root: root, Fset: token.NewFileSet(), Types: map[string]*Type{}, Functions: map[string]*Function{},
-		ByObject: map[types.Object]*Function{}, FieldOwn: map[*types.Var]*Type{}, Semantic: true, byPath: map[string]*Module{},
-	}
-	p.std, _ = importer.ForCompiler(p.Fset, "source", nil).(types.ImporterFrom)
-	var paths []string
-	err := filepath.WalkDir(root, func(file string, entry os.DirEntry, err error) error {
+// Discover lists matching Go source paths (relative, slash-separated, sorted) and any go.mod files under root.
+func Discover(root string, include, exclude []string) (files []string, goMods []string, err error) {
+	var raw []string
+	err = filepath.WalkDir(root, func(file string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -192,25 +188,58 @@ func Load(root string, include, exclude []string) (*Project, error) {
 			}
 			return nil
 		}
+		if name == "go.mod" {
+			if rel, relErr := filepath.Rel(root, file); relErr == nil {
+				goMods = append(goMods, filepath.ToSlash(rel))
+			}
+			return nil
+		}
 		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
-			paths = append(paths, file)
+			raw = append(raw, file)
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	sort.Strings(paths)
-	for _, file := range paths {
-		rel, err := filepath.Rel(root, file)
-		if err != nil {
-			return nil, err
+	sort.Strings(raw)
+	sort.Strings(goMods)
+	for _, file := range raw {
+		rel, relErr := filepath.Rel(root, file)
+		if relErr != nil {
+			return nil, nil, relErr
 		}
 		rel = filepath.ToSlash(rel)
 		if (len(include) > 0 && !anyGlob(include, rel)) || anyGlob(exclude, rel) {
 			continue
 		}
-		if err := p.addFile(file, rel); err != nil {
+		files = append(files, rel)
+	}
+	sort.Strings(files)
+	return files, goMods, nil
+}
+
+// Load parses and type-checks the Go files under root. Test files, vendor and testdata are not the analyzed program.
+func Load(root string, include, exclude []string) (*Project, error) {
+	rels, _, err := Discover(root, include, exclude)
+	if err != nil {
+		return nil, err
+	}
+	return LoadSubset(root, rels)
+}
+
+// LoadSubset parses and type-checks only the listed relative Go source files under root.
+func LoadSubset(root string, relPaths []string) (*Project, error) {
+	p := &Project{
+		Root: root, Fset: token.NewFileSet(), Types: map[string]*Type{}, Functions: map[string]*Function{},
+		ByObject: map[types.Object]*Function{}, FieldOwn: map[*types.Var]*Type{}, Semantic: true, byPath: map[string]*Module{},
+	}
+	p.std, _ = importer.ForCompiler(p.Fset, "source", nil).(types.ImporterFrom)
+	sorted := append([]string{}, relPaths...)
+	sort.Strings(sorted)
+	for _, rel := range sorted {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := p.addFile(full, rel); err != nil {
 			return nil, err
 		}
 	}

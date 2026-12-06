@@ -56,6 +56,8 @@ final class Rules {
         "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009", "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
         "FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP001", "OOP002", "OOP003", "OOP004", "OOP005", "PRN007", "SEC001", "SEC003", "STR002", "STR003");
 
+    static final Set<String> GLOBAL_RULES = Set.of("DSN001", "DSN002", "DSN003", "DSN006", "MNT003", "MNT004");
+
     static final class Finding {
         String rule;
         String severity;
@@ -94,14 +96,24 @@ final class Rules {
         Map<String, Object> rule;
         final Map<String, Map<String, Object>> ran = new LinkedHashMap<>();
         final Map<String, Set<String>> active = new HashMap<>();
+        final Set<String> onlyModules;
         Coverage coverage;
 
         Run(Project p, Config config, List<Edge> edges, Graphs graphs, Map<String, Growth> estimates) {
+            this(p, config, edges, graphs, estimates, null);
+        }
+
+        Run(Project p, Config config, List<Edge> edges, Graphs graphs, Map<String, Growth> estimates, Set<String> onlyModules) {
             this.p = p;
             this.config = config;
             this.edges = edges;
             this.graphs = graphs;
             this.estimates = estimates;
+            this.onlyModules = onlyModules;
+        }
+
+        boolean inScope(Module m) {
+            return onlyModules == null || onlyModules.contains(m.id);
         }
 
         @SuppressWarnings("unchecked")
@@ -110,6 +122,7 @@ final class Rules {
         }
 
         boolean applies(Module m) {
+            if (!inScope(m)) return false;
             List<String> paradigms = paradigms();
             if (paradigms.isEmpty()) return true;
             Set<String> own = active.getOrDefault(m.id, Set.of());
@@ -681,6 +694,7 @@ final class Rules {
 
     private static void sec001(Run r) {
         for (Module m : r.p.modules) {
+            if (!r.inScope(m)) continue;
             for (SourceFile f : m.files) {
                 if (f.unit == null) continue;
                 for (Tree n : Metrics.walk(f.unit)) {
@@ -738,6 +752,7 @@ final class Rules {
 
     private static void sec003(Run r) {
         for (Module m : r.p.modules) {
+            if (!r.inScope(m)) continue;
             for (Fn f : r.p.moduleFunctions(m)) {
                 Set<Tree> inner = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
                 for (Tree n : Metrics.body(f)) {
@@ -836,8 +851,8 @@ final class Rules {
         }
     }
 
-    private static List<int[]> normalized(SourceFile f, Map<String, Integer> ids) {
-        List<int[]> result = new ArrayList<>();
+    static List<List<Object>> normalizeFileTokens(SourceFile f) {
+        List<List<Object>> result = new ArrayList<>();
         for (Lexer.Token t : f.tokens) {
             if (f.importLines.contains(t.line())) continue;
             String text = switch (t.kind()) {
@@ -845,12 +860,23 @@ final class Rules {
                 case LITERAL -> "$lit";
                 default -> t.text();
             };
+            result.add(List.of(text, t.line()));
+        }
+        return result;
+    }
+
+    private static List<int[]> normalized(SourceFile f, Map<String, Integer> ids) {
+        List<List<Object>> source = f.normalizedTokens != null ? f.normalizedTokens : normalizeFileTokens(f);
+        List<int[]> result = new ArrayList<>();
+        for (List<Object> item : source) {
+            String text = (String) item.get(0);
+            int line = ((Number) item.get(1)).intValue();
             Integer id = ids.get(text);
             if (id == null) {
                 id = ids.size() + 1;
                 ids.put(text, id);
             }
-            result.add(new int[] {id, t.line()});
+            result.add(new int[] {id, line});
         }
         return result;
     }

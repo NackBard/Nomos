@@ -70,8 +70,26 @@ class Directives {
 
     private fun matches(ids: List<String>, rule: String) = ids.any { it == "*" || it.equals(rule, ignoreCase = true) }
 
+    fun toJson(): Map<String, Any?> {
+        val lineEntries = lines.keys.sorted().map { k -> listOf(k, lines.getValue(k).toList()) }
+        return Json.of("file" to file.toList(), "lines" to lineEntries)
+    }
+
     companion object {
         private val DIRECTIVE = Regex("nomos-disable(-next-line|-line)?([ \\t,\\w.*]*)")
+
+        fun fromJson(data: Map<String, Any?>): Directives {
+            val d = Directives()
+            for (item in Json.array(data["file"])) if (item is String) d.file.add(item)
+            for (entry in Json.array(data["lines"])) {
+                val pair = Json.array(entry)
+                if (pair.size == 2 && pair[0] is Number) {
+                    val ids = Json.array(pair[1]).filterIsInstance<String>().toMutableList()
+                    d.lines[(pair[0] as Number).toInt()] = ids
+                }
+            }
+            return d
+        }
     }
 }
 

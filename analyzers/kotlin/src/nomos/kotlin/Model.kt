@@ -22,14 +22,15 @@ data class Comment(val text: String, val startLine: Int, val endLine: Int, val s
 
 class SourceFile(val path: String, val text: String) {
     val lineStarts: IntArray = lineStarts(text)
-    val lines: Int = text.count { it == '\n' } + if (text.isNotEmpty() && !text.endsWith("\n")) 1 else 0
+    var lines: Int = text.count { it == '\n' } + if (text.isNotEmpty() && !text.endsWith("\n")) 1 else 0
     var loc = 0
     val tokens = ArrayList<Token>()
     val comments = ArrayList<Comment>()
-    val directives = Directives()
+    var directives = Directives()
     val importLines = HashSet<Int>()
     lateinit var kt: KtFile
     var broken = false
+    var normalizedTokens: List<List<Any?>>? = null
     lateinit var module: Module
     /** Package of the file ("" without one), explicit imports by the name they bind, and star-imported packages. */
     var packageName = ""
@@ -83,7 +84,11 @@ class Module(val id: String) {
     fun loc(): Int = files.sumOf { it.loc }
 }
 
-class TypeUnit(val id: String, val name: String, val module: Module, val file: SourceFile, val decl: KtClassOrObject) {
+class TypeUnit(val id: String, val name: String, val module: Module, val file: SourceFile) {
+    lateinit var decl: KtClassOrObject
+    constructor(id: String, name: String, module: Module, file: SourceFile, decl: KtClassOrObject) : this(id, name, module, file) {
+        this.decl = decl
+    }
     lateinit var place: Place
     var kind = "class"
     var isAbstract = false
@@ -129,7 +134,11 @@ class Member(val name: String, val owner: TypeUnit?, val module: Module, val fil
     lateinit var place: Place
 }
 
-class Fn(val name: String, val owner: TypeUnit?, val module: Module, val file: SourceFile, val decl: KtElement) {
+class Fn(val name: String, val owner: TypeUnit?, val module: Module, val file: SourceFile) {
+    lateinit var decl: KtElement
+    constructor(name: String, owner: TypeUnit?, module: Module, file: SourceFile, decl: KtElement) : this(name, owner, module, file) {
+        this.decl = decl
+    }
     lateinit var id: String
     /** function (top level), method, constructor, accessor. */
     var kind = "method"

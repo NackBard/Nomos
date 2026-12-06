@@ -44,20 +44,32 @@ var Supported = []string{
 	"FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP002", "OOP003", "OOP004", "OOP005", "SEC001", "SEC003", "STR001", "STR002", "STR003",
 }
 
+var globalRules = map[string]bool{
+	"DSN001": true, "DSN002": true, "DSN003": true, "DSN006": true, "MNT003": true, "MNT004": true,
+}
+
 type run struct {
-	p        *Project
-	config   *Config
-	graphs   *Graphs
-	edges    []Edge
-	active   map[string]map[string]bool // module to enabled and active paradigms
-	findings []Finding
-	estimate map[string]Growth
-	coverage *Coverage
-	rule     SpecRule
-	ran      map[string]SpecRule
+	p           *Project
+	config      *Config
+	graphs      *Graphs
+	edges       []Edge
+	active      map[string]map[string]bool // module to enabled and active paradigms
+	findings    []Finding
+	estimate    map[string]Growth
+	coverage    *Coverage
+	rule        SpecRule
+	ran         map[string]SpecRule
+	onlyModules map[string]bool
+}
+
+func (r *run) inScope(m *Module) bool {
+	return r.onlyModules == nil || r.onlyModules[m.ID]
 }
 
 func (r *run) applies(m *Module) bool {
+	if !r.inScope(m) {
+		return false
+	}
 	if len(r.rule.Paradigms) == 0 {
 		return true
 	}
@@ -423,11 +435,14 @@ func mnt002(r *run) {
 }
 
 type cloneToken struct {
-	hash uint64
-	line int
+	Hash uint64 `json:"h"`
+	Line int    `json:"l"`
 }
 
 func normalized(f *File) []cloneToken {
+	if f.CloneTokens != nil {
+		return f.CloneTokens
+	}
 	var list []cloneToken
 	for _, t := range f.Tokens {
 		if f.ImportLines[t.Line] {
@@ -472,26 +487,26 @@ func mnt003(r *run) {
 		tokens := f.tokens
 		hash := uint64(0)
 		for i := 0; i < window; i++ {
-			hash = hash*base + tokens[i].hash
+			hash = hash*base + tokens[i].Hash
 		}
 		skipUntil := 0
 		for at := 0; at+window <= len(tokens); at++ {
 			if at > 0 {
-				hash = (hash-tokens[at-1].hash*power)*base + tokens[at+window-1].hash
+				hash = (hash-tokens[at-1].Hash*power)*base + tokens[at+window-1].Hash
 			}
 			if at >= skipUntil {
 				for _, earlier := range seen[hash] {
 					other := files[earlier.file].tokens
 					length := 0
-					for earlier.at+length < len(other) && at+length < len(tokens) && other[earlier.at+length].hash == tokens[at+length].hash {
+					for earlier.at+length < len(other) && at+length < len(tokens) && other[earlier.at+length].Hash == tokens[at+length].Hash {
 						length++
 					}
 					if length < window || (earlier.file == index && earlier.at+length > at) {
 						continue
 					}
 					skipUntil = at + length
-					place := Place{f.file.Path, tokens[at].line, 1, tokens[at+length-1].line, 1}
-					r.report("high", place, "", "", tx("%d tokens duplicate %s:%d", length, files[earlier.file].file.Path, other[earlier.at].line), tx("The token sequences are identical after replacing identifiers and literals with placeholders."), &Measured{"cloneTokens", float64(length), float64(window)})
+					place := Place{f.file.Path, tokens[at].Line, 1, tokens[at+length-1].Line, 1}
+					r.report("high", place, "", "", tx("%d tokens duplicate %s:%d", length, files[earlier.file].file.Path, other[earlier.at].Line), tx("The token sequences are identical after replacing identifiers and literals with placeholders."), &Measured{"cloneTokens", float64(length), float64(window)})
 					break
 				}
 			}
@@ -590,6 +605,9 @@ func (r *run) checkSecret(m *Module, name string, value ast.Expr, entity string)
 
 func sec001(r *run) {
 	for _, m := range r.p.Modules {
+		if !r.inScope(m) {
+			continue
+		}
 		for _, tree := range m.Syntax {
 			for _, decl := range tree.Decls {
 				generic, ok := decl.(*ast.GenDecl)
@@ -627,6 +645,9 @@ func sec001(r *run) {
 
 func sec003(r *run) {
 	for _, m := range r.p.Modules {
+		if !r.inScope(m) {
+			continue
+		}
 		for _, f := range moduleFunctions(m) {
 			inner := map[ast.Node]bool{}
 			inspectBody(f, func(n ast.Node) bool {

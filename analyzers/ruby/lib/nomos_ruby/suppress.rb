@@ -29,5 +29,16 @@ module NomosRuby
     def covers?(rule, line)
       [@file, @lines.fetch(line, [])].any? { |ids| ids.any? { |i| i == "*" || i.downcase == rule.downcase } }
     end
+
+    def to_h
+      { "file" => @file.dup, "lines" => @lines.keys.sort.map { |k| [k, @lines[k].dup] } }
+    end
+
+    def self.from_h(data)
+      d = new
+      d.file.concat(data["file"] || [])
+      (data["lines"] || []).each { |line, ids| d.lines[line.to_i].concat(ids) }
+      d
+    end
   end
 end

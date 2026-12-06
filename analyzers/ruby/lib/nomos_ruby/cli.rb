@@ -10,10 +10,10 @@ module NomosRuby
   USAGE = 2
   BAD_INPUT = 3
   PARTIAL = 4
-  OPTIONS = %w[--root --sarif --config --rules --files].freeze
+  OPTIONS = %w[--root --sarif --config --rules --files --cache --changed].freeze
 
   def self.usage(message)
-    $stderr.write("#{message}\nUsage: nomos-ruby manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>]\n")
+    $stderr.write("#{message}\nUsage: nomos-ruby manifest | analyze --root <path> [--sarif <file>] [--config <nomos.json>] [--rules <ids>] [--cache <dir>] [--changed <list>]\n")
     USAGE
   end
 
@@ -24,6 +24,7 @@ module NomosRuby
   end
 
   def self.analyze_command(args)
+    require_relative "cache"
     require_relative "facts"
     require_relative "project"
     values = {}
@@ -55,10 +56,14 @@ module NomosRuby
         selected << rule
       end
     end
-    include, exclude = config.scope
-    project = Project.new(root)
-    project.load(include, exclude)
-    facts, partial = NomosRuby.analyze(project, values["--sarif"], selected, config, root)
+    if values["--cache"] && !values["--cache"].empty?
+      facts, partial = NomosRuby.analyze_with_cache(root, values["--sarif"], selected, config, values["--cache"], parse_changed_list(values["--changed"]))
+    else
+      include, exclude = config.scope
+      project = Project.new(root)
+      project.load(include, exclude)
+      facts, partial = NomosRuby.analyze(project, values["--sarif"], selected, config, root)
+    end
     write(facts)
     partial ? PARTIAL : SUCCESS # findings never change the exit code, only an incomplete result does
   end
