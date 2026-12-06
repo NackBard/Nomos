@@ -3,21 +3,22 @@ import fs from "node:fs";
 import path from "node:path";
 import * as vscode from "vscode";
 import { createHash } from "node:crypto";
-import { BundleFolderName, PacksFileName, collectRegistry, findRuntime, implicitWorkspace, launchConfig, missingPacks, readPacks, readRegistry, selectBundled, writeWorkspaceFile } from "./core/bundle";
+import { BundleFolderName, PacksFileName, collectRegistry, findRuntime, implicitWorkspace, inspectCommand, launchConfig, missingPacks, readPacks, readRegistry, selectBundled, writeWorkspaceFile } from "./core/bundle";
 import type { Registry, RuntimeHost, RuntimeRequirement } from "./core/bundle";
 import type { AnalysisRun, AnalyzerConfig, Finding, Workspace } from "./core/model";
 import { RulesFileName, localizeFinding, readRules } from "./core/l10n";
 import type { Translate } from "./core/l10n";
 import { PracticesFileName, choiceToStore, describePractices, practiceText, readPractices, unchosenPractices } from "./core/practices";
 import { WorkspaceFileName, analyze, readWorkspace, writePractices } from "./core/runner";
-import { confidenceText, lensesFor } from "./core/views";
+import { confidenceText, fileContext, findModuleTarget, lensesFor } from "./core/views";
+import type { FindingsFilter, FindingsGroupBy, RevealTarget } from "./core/views";
 import { exportClassDiagram } from "./ui/exportDiagram";
 import type { DiagramTarget } from "./ui/exportDiagram";
-import { openGraphWindow, refreshGraph, showGraph } from "./ui/graphPanel";
+import { openGraphWindow, refreshGraph, revealModuleInGraph, showGraph } from "./ui/graphPanel";
 import { showSettingsMenu } from "./ui/settingsMenu";
 import { interfaceTranslator } from "./ui/translate";
-import { FindingsTree, ParadigmsTree, locationOf } from "./ui/trees";
-import type { TreeTexts } from "./ui/trees";
+import { CurrentFileTree, FindingsTree, ParadigmsTree, locationOf } from "./ui/trees";
+import type { ModuleRef, TreeTexts } from "./ui/trees";
 
 /** Language packs the person declined to be asked about again, kept in globalState (D-062). */
 const DeclinedPacksKey = "nomos.declinedPacks";
@@ -112,8 +113,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   const diagnostics = vscode.languages.createDiagnosticCollection("nomos");
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
   status.command = "nomos.analyze";
+  const currentFile = new CurrentFileTree();
   const findings = new FindingsTree();
   const paradigms = new ParadigmsTree();
+  let groupBy: FindingsGroupBy = "module";
+  let findingsFilter: FindingsFilter = {};
   const lenses = new MetricLens(() => runs);
   const bundleFolder = context.asAbsolutePath(BundleFolderName);
   const storage = context.globalStorageUri.fsPath;
@@ -277,9 +281,37 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     for (const [uri, list] of byFile) diagnostics.set(vscode.Uri.parse(uri), list);
   }
 
+  function scoreInspector(): string | undefined {
+    return inspectCommand(vscode.extensions.all.map((e) => ({ id: e.id, extensionPath: e.extensionPath, packageJSON: e.packageJSON as unknown })));
+  }
+
+  function refreshCurrentFile(): void {
+    const scoreCmd = scoreInspector();
+    void vscode.commands.executeCommand("setContext", "nomos.hasScore", scoreCmd !== undefined);
+    const active = vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor.document.uri.fsPath : undefined;
+    const hasFileModule = Boolean(active && fileContext(runs, (root) => path.relative(root, active))?.module);
+    void vscode.commands.executeCommand("setContext", "nomos.hasFileModule", hasFileModule);
+    currentFile.update(runs, active, texts, scoreCmd);
+  }
+
+  function refreshFindingsView(): void {
+    findings.update(runs, texts, groupBy, findingsFilter);
+    const groupLabel: Record<FindingsGroupBy, string> = {
+      module: t("by module"),
+      file: t("by file"),
+      category: t("by category"),
+      rule: t("by rule"),
+    };
+    const parts: string[] = [];
+    if (groupBy !== "module") parts.push(groupLabel[groupBy]);
+    if (findingsFilter.levels?.length || findingsFilter.confidences?.length) parts.push(t("filtered"));
+    findingsView.description = parts.join(" · ") || undefined;
+  }
+
   function publish(planned = runs.length): void {
     showDiagnostics();
-    findings.update(runs, texts);
+    refreshCurrentFile();
+    refreshFindingsView();
     paradigms.update(runs, texts);
     lenses.refresh();
     refreshGraph();
@@ -382,20 +414,91 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   }
 
   // Opening the side bar starts nothing: the analysis and the graph run only from their buttons (D-042).
+  const currentFileView = vscode.window.createTreeView("nomos.currentFile", { treeDataProvider: currentFile });
   const findingsView = vscode.window.createTreeView("nomos.findings", { treeDataProvider: findings });
+  refreshCurrentFile();
+
+  async function chooseGrouping(): Promise<void> {
+    const items: (vscode.QuickPickItem & { value: FindingsGroupBy })[] = [
+      { label: t("By module"), value: "module", description: groupBy === "module" ? t("current") : undefined },
+      { label: t("By file"), value: "file", description: groupBy === "file" ? t("current") : undefined },
+      { label: t("By category"), value: "category", description: groupBy === "category" ? t("current") : undefined },
+      { label: t("By rule"), value: "rule", description: groupBy === "rule" ? t("current") : undefined },
+    ];
+    const picked = await vscode.window.showQuickPick(items, { title: t("Group findings") });
+    if (!picked) return;
+    groupBy = picked.value;
+    refreshFindingsView();
+  }
+
+  async function chooseFilter(): Promise<void> {
+    type Entry = vscode.QuickPickItem & { kindType: "level" | "confidence"; value: string };
+    const activeLevels = new Set(findingsFilter.levels ?? []);
+    const activeConf = new Set(findingsFilter.confidences ?? []);
+    const items: Entry[] = [
+      { label: t("error"), kindType: "level", value: "error", description: t("level"), picked: activeLevels.has("error") },
+      { label: t("warning"), kindType: "level", value: "warning", description: t("level"), picked: activeLevels.has("warning") },
+      { label: t("info"), kindType: "level", value: "note", description: t("level"), picked: activeLevels.has("note") },
+      { label: confidenceText("high", t), kindType: "confidence", value: "high", description: t("confidence"), picked: activeConf.has("high") },
+      { label: confidenceText("medium", t), kindType: "confidence", value: "medium", description: t("confidence"), picked: activeConf.has("medium") },
+      { label: confidenceText("low", t), kindType: "confidence", value: "low", description: t("confidence"), picked: activeConf.has("low") },
+    ];
+    const picked = await vscode.window.showQuickPick(items, { canPickMany: true, title: t("Filter findings"), placeHolder: t("Leave all unticked to show every finding") });
+    if (!picked) return;
+    findingsFilter = {
+      levels: picked.filter((i) => i.kindType === "level").map((i) => i.value as Finding["level"]),
+      confidences: picked.filter((i) => i.kindType === "confidence").map((i) => i.value as Finding["confidence"]),
+    };
+    refreshFindingsView();
+  }
+
+  function extractModuleRef(arg: unknown): ModuleRef | undefined {
+    if (!arg || typeof arg !== "object") return undefined;
+    const node = arg as { moduleRef?: ModuleRef; language?: string; root?: string; module?: string };
+    if (node.moduleRef) return node.moduleRef;
+    if (node.module) {
+      const run = runs.find((r) => (!node.language || r.language === node.language) && r.facts.modules.some((m) => m.id === node.module));
+      if (run) return { language: run.language, root: run.root, module: node.module };
+    }
+    return undefined;
+  }
 
   context.subscriptions.push(
-    output, analyzedEvent, diagnostics, status, findingsView,
+    output, analyzedEvent, diagnostics, status, currentFileView, findingsView,
     vscode.window.registerTreeDataProvider("nomos.paradigms", paradigms),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, lenses),
+    vscode.window.onDidChangeActiveTextEditor(() => refreshCurrentFile()),
     vscode.commands.registerCommand("nomos.analyze", analyzeAll),
     vscode.commands.registerCommand("nomos.showGraph", () => showGraph(context, () => runs)),
     vscode.commands.registerCommand("nomos.openGraphWindow", () => openGraphWindow(context, () => runs)),
     vscode.commands.registerCommand("nomos.choosePractices", choosePractices),
     vscode.commands.registerCommand("nomos.settings", () => showSettingsMenu(context.extension.id)),
     vscode.commands.registerCommand("nomos.exportClassDiagram", (target?: DiagramTarget) => exportClassDiagram(runs, target)),
+    vscode.commands.registerCommand("nomos.groupFindings", chooseGrouping),
+    vscode.commands.registerCommand("nomos.filterFindings", chooseFilter),
+    vscode.commands.registerCommand("nomos.revealInGraph", (arg?: unknown) => {
+      const ref = extractModuleRef(arg);
+      const explicit: RevealTarget | undefined = ref
+        ? { language: ref.language, module: ref.module }
+        : arg && typeof arg === "object"
+          ? (arg as RevealTarget)
+          : undefined;
+      const active = vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor.document.uri.fsPath : undefined;
+      const resolved = findModuleTarget(runs, explicit, active ? (root) => path.relative(root, active) : undefined);
+      if (!resolved) {
+        void vscode.window.showInformationMessage(runs.length ? t("This file is not part of the last analysis.") : t("No data yet: run Nomos: Analyze Workspace."));
+        return;
+      }
+      revealModuleInGraph(context, () => runs, resolved);
+    }),
+    vscode.commands.registerCommand("nomos.openModuleScore", async (arg?: unknown) => {
+      const ref = extractModuleRef(arg);
+      const command = scoreInspector();
+      if (ref && command) await vscode.commands.executeCommand(command, { language: ref.language, root: ref.root, role: "module", id: ref.module });
+    }),
     // A language pack installed, removed, enabled or disabled changes what can run (D-062).
     vscode.extensions.onDidChange(() => {
+      refreshCurrentFile();
       if (analyzed && !running) void analyzeAll();
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {

@@ -20,6 +20,7 @@
   // Focused level or inclusive range { from, to }, toggled from the legend or band headers (D-070).
   let levelRange = null;
   let hoveredId = null;
+  let selectedId = null;
   let bandItems = [];
   let layerButtons = [];
   // Kinds of links switched off in the legend; kept across redraws.
@@ -529,7 +530,7 @@
       node.r = r;
       circle.setAttribute("d", shapePath(node.shape, node.x, node.y, r));
       circle.setAttribute("data-r", r);
-      circle.setAttribute("stroke-width", (node.cycle ? 3 : 1) * size);
+      circle.setAttribute("stroke-width", (node.cycle || node.id === selectedId ? 3 : 1) * size);
       if (ring) {
         ring.setAttribute("d", shapePath(node.shape, node.x, node.y, r + 3.5 * size));
         ring.setAttribute("stroke-width", 1.5 * size);
@@ -858,9 +859,10 @@
 
   function updateHighlight() {
     const items = everything();
-    if (hoveredId !== null) {
+    const activeId = hoveredId ?? selectedId;
+    if (activeId !== null) {
       for (const item of items) {
-        const near = item.ids.has(hoveredId);
+        const near = item.ids.has(activeId);
         item.element.classList.toggle("dim", !near);
         item.element.classList.toggle("near", near);
       }
@@ -1123,7 +1125,7 @@
 
   const everything = () => [...nodeItems, ...linkItems];
 
-  function draw(level, focus, graph, opened) {
+  function draw(level, focus, graph, opened, reveal) {
     buttons.forEach((b) => {
       b.setAttribute("aria-pressed", String(b.dataset.level === level));
       if (b.dataset.level === "type") b.disabled = !focus;
@@ -1149,6 +1151,7 @@
     scene = null;
     levelRange = null;
     hoveredId = null;
+    selectedId = null;
     expanded.clear();
     legend.replaceChildren();
     if (!graph.nodes.length) {
@@ -1232,7 +1235,25 @@
     view.k = Math.min(availW / (right - left), availH / (lower - upper), 1.5);
     view.x = box.width / 2 - view.k * (left + right) / 2;
     view.y = top + 12 + availH / 2 - view.k * (upper + lower) / 2;
+    const revealed = reveal ? index.get(reveal) : undefined;
+    if (revealed) {
+      selectedId = revealed.id;
+      const mark = marks.find((m) => m.node.id === revealed.id);
+      if (mark) mark.circle.classList.add("selected");
+      view.k = Math.min(1.2, Math.max(view.k, 0.9));
+      view.x = box.width / 2 - view.k * revealed.x;
+      view.y = top + 12 + availH / 2 - view.k * revealed.y;
+      describe(revealed, graph);
+    }
     drawLinks();
+  }
+
+  function clearSelection() {
+    if (selectedId === null) return;
+    selectedId = null;
+    for (const m of marks) m.circle.classList.remove("selected");
+    updateHighlight();
+    apply();
   }
 
   svg.addEventListener("wheel", (event) => {
@@ -1245,13 +1266,18 @@
   }, { passive: false });
 
   let drag = null;
-  svg.addEventListener("pointerdown", (event) => { drag = { x: event.clientX - view.x, y: event.clientY - view.y }; });
+  let dragged = false;
+  svg.addEventListener("pointerdown", (event) => { drag = { x: event.clientX - view.x, y: event.clientY - view.y, sx: event.clientX, sy: event.clientY }; dragged = false; });
   window.addEventListener("pointerup", () => { drag = null; });
   window.addEventListener("pointermove", (event) => {
     if (!drag) return;
+    if (Math.hypot(event.clientX - drag.sx, event.clientY - drag.sy) > 4) dragged = true;
     view.x = event.clientX - drag.x;
     view.y = event.clientY - drag.y;
     apply();
+  });
+  svg.addEventListener("click", (event) => {
+    if (!dragged && event.target === svg) clearSelection();
   });
 
   buttons.forEach((b) => b.addEventListener("click", () => vscode.postMessage({ type: "level", level: b.dataset.level })));
@@ -1264,6 +1290,8 @@
     if (expanded.size) {
       expanded.clear();
       drawLinks();
+    } else if (selectedId !== null) {
+      clearSelection();
     } else if (levelRange !== null) {
       levelRange = null;
       updateLevelUI();
@@ -1288,7 +1316,7 @@
     });
     umlBox.title = S.umlHint;
     umlBox.lastChild.textContent = ` ${S.uml}`;
-    draw(event.data.level, event.data.focus, event.data.graph, event.data.opened ?? 0);
+    draw(event.data.level, event.data.focus, event.data.graph, event.data.opened ?? 0, event.data.reveal);
   });
   vscode.postMessage({ type: "level", level: "module" });
 })();

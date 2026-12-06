@@ -39,6 +39,7 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .hit.open { cursor: pointer; }
   .node { cursor: pointer; stroke: var(--vscode-editor-background); }
   .node.cycle { stroke: var(--vscode-errorForeground); }
+  .node.selected { stroke: var(--vscode-focusBorder, var(--vscode-foreground)); }
   .node.peer { fill: var(--vscode-descriptionForeground); }
   .entry-ring { fill: none; stroke-opacity: .75; pointer-events: none; vector-effect: non-scaling-stroke; }
   text.peer { font-weight: 600; }

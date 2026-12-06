@@ -88,6 +88,30 @@
         "title": "%command.exportClassDiagram%",
         "icon": "$(export)",
         "category": "Nomos"
+      },
+      {
+        "command": "nomos.groupFindings",
+        "title": "%command.groupFindings%",
+        "icon": "$(list-tree)",
+        "category": "Nomos"
+      },
+      {
+        "command": "nomos.filterFindings",
+        "title": "%command.filterFindings%",
+        "icon": "$(filter)",
+        "category": "Nomos"
+      },
+      {
+        "command": "nomos.revealInGraph",
+        "title": "%command.revealInGraph%",
+        "icon": "$(type-hierarchy)",
+        "category": "Nomos"
+      },
+      {
+        "command": "nomos.openModuleScore",
+        "title": "%command.openModuleScore%",
+        "icon": "$(dashboard)",
+        "category": "Nomos"
       }
     ],
     "viewsContainers": {
@@ -102,6 +126,10 @@
     "views": {
       "nomos": [
         {
+          "id": "nomos.currentFile",
+          "name": "%view.currentFile%"
+        },
+        {
           "id": "nomos.findings",
           "name": "%view.findings%"
         },
@@ -114,6 +142,11 @@
     },
     "viewsWelcome": [
       {
+        "view": "nomos.currentFile",
+        "contents": "%welcome.findings%",
+        "when": "!nomos.analyzed"
+      },
+      {
         "view": "nomos.findings",
         "contents": "%welcome.findings%",
         "when": "!nomos.analyzed"
@@ -123,11 +156,21 @@
       "view/title": [
         {
           "command": "nomos.analyze",
-          "when": "view == nomos.findings",
+          "when": "view == nomos.currentFile || view == nomos.findings",
           "group": "navigation"
         },
         {
           "command": "nomos.showGraph",
+          "when": "view == nomos.currentFile || view == nomos.findings",
+          "group": "navigation"
+        },
+        {
+          "command": "nomos.groupFindings",
+          "when": "view == nomos.findings",
+          "group": "navigation"
+        },
+        {
+          "command": "nomos.filterFindings",
           "when": "view == nomos.findings",
           "group": "navigation"
         },
@@ -138,11 +181,28 @@
         },
         {
           "command": "nomos.settings",
-          "when": "view == nomos.findings",
+          "when": "view == nomos.currentFile || view == nomos.findings",
           "group": "navigation"
         }
       ],
+      "view/item/context": [
+        {
+          "command": "nomos.revealInGraph",
+          "when": "viewItem == nomos.module",
+          "group": "inline@1"
+        },
+        {
+          "command": "nomos.openModuleScore",
+          "when": "viewItem == nomos.module && nomos.hasScore",
+          "group": "inline@2"
+        }
+      ],
       "editor/title": [
+        {
+          "command": "nomos.revealInGraph",
+          "when": "nomos.hasFileModule",
+          "group": "navigation"
+        },
         {
           "command": "nomos.openGraphWindow",
           "when": "activeWebviewPanelId == nomos.graph",
@@ -151,6 +211,13 @@
         {
           "command": "nomos.exportClassDiagram",
           "when": "activeWebviewPanelId == nomos.graph",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "nomos.revealInGraph",
+          "when": "nomos.hasFileModule",
           "group": "navigation"
         }
       ]

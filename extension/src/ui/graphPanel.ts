@@ -22,6 +22,8 @@ let stale = false;
 const CompactKey = "nomos.graph.compact";
 let memory: vscode.Memento | undefined;
 let opened: string[] = [];
+/** One-shot module id to center and highlight on the module graph (Stage 22). */
+let pendingReveal: string | undefined;
 
 function page(webview: vscode.Webview, script: vscode.Uri): string {
   const t = interfaceTranslator();
@@ -56,7 +58,9 @@ function send(): void {
     const classes = focusDiagram(runsOf(), focus.module, focus.peer);
     if (classes) graph = withClasses(shown, classes.diagram);
   }
-  void panel.webview.postMessage({ type: "graph", level, focus, graph, uml, compact, direction, opened: opened.length, inspect: inspector() !== undefined, strings: graphStrings(t) });
+  const reveal = level === "module" ? pendingReveal : undefined;
+  pendingReveal = undefined;
+  void panel.webview.postMessage({ type: "graph", level, focus, graph, uml, compact, direction, reveal, opened: opened.length, inspect: inspector() !== undefined, strings: graphStrings(t) });
 }
 
 /** The module or pair the types level of the graph shows, if any. */
@@ -91,6 +95,7 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
   panel.onDidDispose(() => {
     panel = undefined;
     opened = [];
+    pendingReveal = undefined;
   });
   panel.onDidChangeViewState(() => {
     if (stale) send();
@@ -131,6 +136,16 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
       await openNextToGraph(vscode.Uri.file(path.join(run.root, message.file)), line, panel?.viewColumn);
     }
   });
+}
+
+/** Opens the module graph, unfolds the target module's folder if needed, and centers + highlights the node (Stage 22). */
+export function revealModuleInGraph(context: vscode.ExtensionContext, runs: () => AnalysisRun[], target: { module: string; folder: string }): void {
+  if (target.folder && !opened.includes(target.folder)) opened.push(target.folder);
+  level = "module";
+  pendingReveal = target.module;
+  const existed = panel !== undefined;
+  showGraph(context, runs, false);
+  if (existed) send();
 }
 
 /** Moves the graph out of the main window, which keeps the whole screen for the code. */

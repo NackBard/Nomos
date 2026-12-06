@@ -22,9 +22,93 @@ function compare(a: string, b: string): number {
 
 export interface ModuleFindings { module: string; total: number; categories: Group<Finding>[] }
 
+export type FindingsGroupBy = "module" | "file" | "category" | "rule";
+export interface FindingsFilter {
+  levels?: readonly Finding["level"][];
+  confidences?: readonly Finding["confidence"][];
+}
+
+/** Filters findings by level and heuristic confidence; empty or omitted lists mean no restriction. */
+export function filterFindings(findings: Finding[], filter: FindingsFilter): Finding[] {
+  const levels = filter.levels?.length ? new Set(filter.levels) : undefined;
+  const confidences = filter.confidences?.length ? new Set(filter.confidences) : undefined;
+  return findings.filter((f) => (!levels || levels.has(f.level)) && (!confidences || confidences.has(f.confidence)));
+}
+
+/** Groups findings by module, file, category or rule id in Ordinal order. */
+export function groupFindingsBy(findings: Finding[], by: FindingsGroupBy): Group<Finding>[] {
+  const key = (f: Finding): string => (by === "file" ? f.file : by === "category" ? f.category : by === "rule" ? f.ruleId : f.module);
+  return groupBy(findings, key);
+}
+
 /** The findings tree: module, then category. */
 export function groupFindings(findings: Finding[]): ModuleFindings[] {
   return groupBy(findings, (f) => f.module).map((m) => ({ module: m.key, total: m.items.length, categories: groupBy(m.items, (f) => f.category) }));
+}
+
+export interface FileContext {
+  run: AnalysisRun;
+  file: string;
+  module?: Module;
+  inCycle: boolean;
+  loc?: number;
+  types: number;
+  functions: number;
+  findings: Finding[];
+}
+
+/** Locates an active file in the analysis runs and returns its module, cycle status, counts and findings. */
+export function fileContext(runs: AnalysisRun[], relativeOf: (root: string) => string | undefined): FileContext | undefined {
+  for (const run of runs) {
+    const raw = relativeOf(run.root);
+    if (!raw || raw.startsWith("..") || raw.startsWith("/")) continue;
+    const file = raw.replaceAll("\\", "/");
+    const { facts } = run;
+    const fileEntry = facts.files.find((f) => f.path === file);
+    const module = (fileEntry?.module ? facts.modules.find((m) => m.id === fileEntry.module) : undefined)
+      ?? facts.modules.find((m) => m.files.includes(file));
+    const types = facts.types.filter((t) => t.location?.file === file);
+    const functions = facts.functions.filter((f) => f.location?.file === file);
+    const findings = run.findings
+      .filter((f) => f.file === file)
+      .sort((a, b) => a.startLine - b.startLine || a.startColumn - b.startColumn || compare(a.ruleId, b.ruleId));
+    if (!fileEntry && !module && !types.length && !functions.length && !findings.length) continue;
+    const resolvedModule = module ?? (findings[0]?.module ? facts.modules.find((m) => m.id === findings[0].module) : undefined);
+    const inCycle = resolvedModule
+      ? (facts.cycles ?? []).some((c) => c.level === "module" && c.members.includes(resolvedModule.id))
+      : false;
+    return { run, file, module: resolvedModule, inCycle, loc: fileEntry?.loc, types: types.length, functions: functions.length, findings };
+  }
+  return undefined;
+}
+
+export interface RevealTarget { language?: string; module?: string; id?: string }
+export interface ResolvedModuleTarget { language: string; module: string; folder: string }
+
+/** Resolves a graph reveal target (explicit module/entity id or the active file) to a module and its folder (Stage 22). */
+export function findModuleTarget(
+  runs: AnalysisRun[],
+  target?: RevealTarget,
+  relativeOf?: (root: string) => string | undefined,
+): ResolvedModuleTarget | undefined {
+  const id = target?.module ?? target?.id;
+  if (id) {
+    const candidates = target?.language ? runs.filter((r) => r.language === target.language) : runs;
+    for (const run of candidates) {
+      const direct = run.facts.modules.find((m) => m.id === id);
+      if (direct) return { language: run.language, module: direct.id, folder: moduleFolder(direct.files) };
+      const entity = [...run.facts.types, ...run.facts.functions].find((e) => e.id === id);
+      if (entity) {
+        const mod = run.facts.modules.find((m) => m.id === entity.module);
+        if (mod) return { language: run.language, module: mod.id, folder: moduleFolder(mod.files) };
+      }
+    }
+    return undefined;
+  }
+  if (!relativeOf) return undefined;
+  const ctx = fileContext(runs, relativeOf);
+  if (!ctx?.module) return undefined;
+  return { language: ctx.run.language, module: ctx.module.id, folder: moduleFolder(ctx.module.files) };
 }
 
 /** Metric names are the ids of spec/metrics.md in every language, like names in code. */

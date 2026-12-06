@@ -10,7 +10,7 @@ import { choiceToStore, describePractices, readPractices } from "../core/practic
 import type { Practice } from "../core/practices";
 import { AnalyzerError, analyze, readManifest, readWorkspace, writePractices } from "../core/runner";
 import { readFindings, readRuleTitles } from "../core/sarif";
-import { buildFocus, buildGraph, describeFinding, formatMetrics, groupFindings, groupSkipped, lensesFor, moduleFolder, neighbourGroup, shapeOf, summarizeStyles } from "../core/views";
+import { buildFocus, buildGraph, describeFinding, fileContext, filterFindings, findModuleTarget, formatMetrics, groupFindings, groupFindingsBy, groupSkipped, lensesFor, moduleFolder, neighbourGroup, shapeOf, summarizeStyles } from "../core/views";
 
 const facts: Facts = {
   schemaVersion: "1.0.0",
@@ -103,6 +103,52 @@ test("readFindings flattens a result and refuses one without an explanation", ()
 test("findings group by module and category in a stable order", () => {
   const tree = groupFindings([finding({ module: "B" }), finding({ module: "A", category: "Z" }), finding({ module: "A", category: "C" })]);
   assert.deepEqual(tree.map((m) => [m.module, m.total, m.categories.map((c) => c.key)]), [["A", 2, ["C", "Z"]], ["B", 1, ["Cat"]]]);
+});
+
+test("findings filter by level and confidence and group by any key", () => {
+  const list = [
+    finding({ module: "B", file: "b.toy", category: "Design", ruleId: "R2", level: "error", confidence: "high" }),
+    finding({ module: "A", file: "a.toy", category: "CleanCode", ruleId: "R1", level: "warning", confidence: "medium" }),
+    finding({ module: "A", file: "a.toy", category: "Design", ruleId: "R2", level: "note", confidence: "low" }),
+  ];
+  assert.deepEqual(filterFindings(list, { levels: ["error", "warning"] }).map((f) => f.ruleId), ["R2", "R1"]);
+  assert.deepEqual(filterFindings(list, { confidences: ["high"] }).map((f) => f.file), ["b.toy"]);
+  assert.deepEqual(groupFindingsBy(list, "file").map((g) => [g.key, g.items.length]), [["a.toy", 2], ["b.toy", 1]]);
+  assert.deepEqual(groupFindingsBy(list, "rule").map((g) => [g.key, g.items.length]), [["R1", 1], ["R2", 2]]);
+  assert.deepEqual(groupFindingsBy(list, "category").map((g) => [g.key, g.items.length]), [["CleanCode", 1], ["Design", 2]]);
+});
+
+test("fileContext resolves the active file's module, cycle status, counts and sorted findings", () => {
+  const cyclicFacts: Facts = { ...facts, cycles: [{ level: "module", members: ["A", "B"] }] };
+  const run: AnalysisRun = {
+    language: "toy", root: "/ws", facts: cyclicFacts, partial: false,
+    findings: [finding({ file: "a.toy", startLine: 5, ruleId: "R2" }), finding({ file: "a.toy", startLine: 2, ruleId: "R1" }), finding({ file: "b.toy", startLine: 1, ruleId: "R3" })],
+  };
+  const ctx = fileContext([run], (root) => (root === "/ws" ? "a.toy" : undefined))!;
+  assert.equal(ctx.module?.id, "A");
+  assert.equal(ctx.inCycle, true);
+  assert.equal(ctx.loc, 3);
+  assert.equal(ctx.types, 1);
+  assert.equal(ctx.functions, 1);
+  assert.deepEqual(ctx.findings.map((f) => f.ruleId), ["R1", "R2"]);
+  assert.equal(fileContext([run], () => "../outside.toy"), undefined);
+  assert.equal(fileContext([run], () => "missing.toy"), undefined);
+});
+
+test("findModuleTarget resolves by module id, type id or active file with its folder", () => {
+  const nestedFacts: Facts = {
+    ...facts,
+    files: [{ path: "src/app/a.toy", loc: 3, lines: 4, module: "A" }],
+    modules: [
+      { id: "A", name: "A", files: ["src/app/a.toy"], loc: 3, metrics: {}, paradigmEvidence: [] },
+      { id: "B", name: "B", files: ["lib/b.toy"], loc: 1, metrics: {}, paradigmEvidence: [] },
+    ],
+  };
+  const run: AnalysisRun = { language: "toy", root: "/ws", facts: nestedFacts, findings: [], partial: false };
+  assert.deepEqual(findModuleTarget([run], { module: "A" }), { language: "toy", module: "A", folder: "src/app" });
+  assert.deepEqual(findModuleTarget([run], { id: "B.Y" }), { language: "toy", module: "B", folder: "lib" });
+  assert.deepEqual(findModuleTarget([run], undefined, (root) => (root === "/ws" ? "src/app/a.toy" : undefined)), { language: "toy", module: "A", folder: "src/app" });
+  assert.equal(findModuleTarget([run], { module: "Missing" }), undefined);
 });
 
 test("a finding is described as a heuristic with its explanation", () => {
