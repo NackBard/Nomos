@@ -4,5 +4,6 @@ tsconfig.json
 **/*.map
 *.vsix
 dist/**
-CLAUDE.md
+AGENTS.md
+GEMINI.md
 scripts/**

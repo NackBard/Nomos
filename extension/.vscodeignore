@@ -6,7 +6,8 @@ tsconfig.json
 *.vsix
 out/e2e/**
 .vscode-test/**
-CLAUDE.md
+AGENTS.md
+GEMINI.md
 bundle/**
 packs/**
 dist/**

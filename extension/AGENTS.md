@@ -1,4 +1,4 @@
-# Расширение VS Code
+# Расширение VS Code (ядро)
 
 ```powershell
 npm install
@@ -7,7 +7,7 @@ npm run check-boundary  # нет языко-специфичного кода
 npm run check-l10n      # у каждой строки расширения, ci, правила и практики есть русский текст
 npm run e2e             # настоящий VS Code на этом репозитории
 npm run e2e -- <папка без nomos.json>   # со встроенными анализаторами, нужен bundle
-npm run package -- --target win32-x64  # dist/: ядро и языковые пакеты; --only <части>, --bundle-only — только bundle/ и packs.json
+npm run package -- --target win32-x64   # dist/: ядро и языковые пакеты; --only <части>, --bundle-only — только bundle/ и packs.json
 npm run e2e -- <папка> --packs          # ядро и пакеты из dist/ установлены в профиль
 node scripts/check-packs.mjs [--target <цель>] [--require go,typescript]   # пакеты из dist/ на этой машине: анализ образца conformance; в CI — .github/workflows/packages.yml
 ```

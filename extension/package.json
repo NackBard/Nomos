@@ -197,6 +197,19 @@
           "default": null,
           "scope": "resource",
           "markdownDescription": "%config.practices%"
+        },
+        "nomos.graph.direction": {
+          "type": "string",
+          "enum": [
+            "top-down",
+            "left-right"
+          ],
+          "enumDescriptions": [
+            "%config.graph.direction.topDown%",
+            "%config.graph.direction.leftRight%"
+          ],
+          "default": "top-down",
+          "description": "%config.graph.direction%"
         }
       }
     }

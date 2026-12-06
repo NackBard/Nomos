@@ -29,22 +29,32 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .edge { fill: none; stroke: var(--vscode-foreground); stroke-opacity: .7; stroke-width: 1.25; pointer-events: none; vector-effect: non-scaling-stroke; }
   /* The kind of a link reads from its line, not from color alone: thick for inheritance, dashed for type use, dotted for imports. */
   .edge.kind-inheritance { stroke-width: 2.25; stroke-opacity: .9; }
-  /* A fin is as thick as its line. */
-  .head.kind-inheritance { stroke-width: 2.25; }
   .edge.kind-type-ref { stroke-dasharray: 5 3; }
   .edge.kind-import { stroke-dasharray: 1.5 3; stroke-linecap: round; }
   .halo { fill: none; stroke: var(--vscode-errorForeground); stroke-opacity: .35; stroke-width: 7; pointer-events: none; vector-effect: non-scaling-stroke; }
-  /* A fin in the middle of the line: two short strokes pointing the way the link goes. */
-  .head { fill: none; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; vector-effect: non-scaling-stroke; }
+  /* A compact filled arrowhead pointing to what is inherited, called or used (D-070). */
+  .head { stroke: none; pointer-events: none; }
   .off { display: none; }
   .hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; vector-effect: non-scaling-stroke; }
   .hit.open { cursor: pointer; }
   .node { cursor: pointer; stroke: var(--vscode-editor-background); }
   .node.cycle { stroke: var(--vscode-errorForeground); }
   .node.peer { fill: var(--vscode-descriptionForeground); }
+  .entry-ring { fill: none; stroke-opacity: .75; pointer-events: none; vector-effect: non-scaling-stroke; }
   text.peer { font-weight: 600; }
   text { fill: var(--vscode-foreground); text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 3px; }
   .dim { opacity: .12; }
+  /* Edges skipping more than one level stay quiet until a connected node or level is focused (D-070). */
+  .skip { opacity: .22; }
+  .skip.near { opacity: 1; }
+  .skip.dim { opacity: .06; }
+  /* Level bands behind the graph (D-070). */
+  .band-bg { fill: var(--vscode-foreground); fill-opacity: .025; pointer-events: none; }
+  .band-bg.band-alt { fill-opacity: .05; }
+  .band-bg.band-active { fill-opacity: .09; }
+  .band-line { stroke: var(--vscode-foreground); stroke-opacity: .1; stroke-dasharray: 4 4; pointer-events: none; vector-effect: non-scaling-stroke; }
+  .band-label { fill: var(--vscode-descriptionForeground); font-size: 11px; font-weight: 600; stroke: none; pointer-events: all; cursor: pointer; }
+  .band-label:hover, .band-label.active { fill: var(--vscode-foreground); }
   /* The types a line reaches in a folded module: present, but quieter than the names of nodes. */
   text.via { fill-opacity: .55; stroke-width: 2px; stroke-opacity: .8; }
   .busy text.via { display: none; }
@@ -55,11 +65,14 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   #legend span { display: flex; gap: 4px; align-items: center; }
   #legend i { width: 10px; height: 10px; border-radius: 50%; }
   #legend i.cycle { box-sizing: border-box; border: 2px solid var(--vscode-errorForeground); }
+  #legend i.entry { box-sizing: border-box; border: 1.5px solid var(--vscode-foreground); background: transparent; box-shadow: inset 0 0 0 2px var(--vscode-editor-background); background-color: var(--vscode-foreground); }
   #legend svg { width: 12px; height: 12px; fill: var(--vscode-foreground); }
-  #legend button.link { display: flex; gap: 4px; align-items: center; padding: 2px 6px; color: var(--vscode-foreground); background: transparent; border: 1px solid transparent; }
+  #legend button.link, #legend button.layer { display: flex; gap: 4px; align-items: center; padding: 2px 6px; color: var(--vscode-foreground); background: transparent; border: 1px solid transparent; }
   #legend button.link[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
-  #legend button.link:hover { border-color: var(--vscode-descriptionForeground); }
+  #legend button.layer[aria-pressed="true"] { border-color: var(--vscode-focusBorder, var(--vscode-button-background)); background: var(--vscode-button-secondaryBackground); }
+  #legend button.link:hover, #legend button.layer:hover { border-color: var(--vscode-descriptionForeground); }
   #legend button.link svg { width: 30px; height: 12px; fill: none; }
+  .dir-group { display: inline-flex; gap: 2px; }
   /* Bottom right: the left columns hold what everything depends on and are the fullest. */
   #relations { position: fixed; right: 8px; bottom: 8px; max-width: min(460px, 60vw); max-height: 45vh; overflow: auto; padding: 6px 10px; line-height: 1.5;
     background: var(--vscode-editor-background); border: 1px solid var(--vscode-descriptionForeground); border-radius: 3px; }
@@ -70,7 +83,7 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   #umlToggle, #compactToggle { display: flex; gap: 4px; align-items: center; cursor: pointer; }
   /* The compact view (D-064): a bundle and a trunk are neutral lines, as thick as what they hold; the badge counts the links. */
   .edge.bundle, .edge.trunk { stroke: var(--vscode-foreground); stroke-opacity: .6; }
-  .head.bundle { stroke: var(--vscode-foreground); stroke-opacity: .85; }
+  .head.bundle { fill: var(--vscode-foreground); fill-opacity: .85; }
   .badge { cursor: pointer; }
   #legend span.bundle svg { width: 30px; height: 12px; fill: none; }
   .badge circle { fill: var(--vscode-editor-background); stroke: var(--vscode-foreground); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
@@ -100,12 +113,12 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .mark.open { fill: none; stroke-linecap: round; }
   text.role { font-size: 10px; fill-opacity: .85; stroke-width: 2px; }
 ${LAYER_COLORS.map((color, i) => `  .layer-${i} { fill: ${color}; background: ${color}; }\n  .box-${i} { stroke: ${color}; }`).join("\n")}
-${Object.entries(EDGE_COLORS).map(([kind, color]) => `  .kind-${kind} { stroke: ${color}; }`).join("\n")}
+${Object.entries(EDGE_COLORS).map(([kind, color]) => `  .kind-${kind} { stroke: ${color}; }\n  .head.kind-${kind} { fill: ${color}; stroke: none; }`).join("\n")}
 ${Object.entries(UML_COLORS).map(([kind, color]) => `  .kind-${kind} { stroke: ${color}; }\n  .mark.solid.kind-${kind} { fill: ${color}; }`).join("\n")}
 </style>
 </head>
 <body>
-<div id="bar"><button data-level="module">${escape(strings.modules)}</button><button data-level="type">${escape(strings.types)}</button><label id="umlToggle" title="${escape(strings.umlHint)}" hidden><input type="checkbox" id="uml"><span> ${escape(strings.uml)}</span></label><label id="compactToggle" title="${escape(strings.compactHint)}"><input type="checkbox" id="compact" checked><span> ${escape(strings.compact)}</span></label><button id="fold" title="${escape(strings.foldHint)}" hidden>${escape(strings.fold)}</button><span id="info"></span><div id="legend" data-colors="${LAYER_COLORS.length}"></div></div>
+<div id="bar"><button data-level="module">${escape(strings.modules)}</button><button data-level="type">${escape(strings.types)}</button><span class="dir-group"><button data-dir="top-down" title="${escape(strings.topDownHint)}">${escape(strings.topDown)}</button><button data-dir="left-right" title="${escape(strings.leftRightHint)}">${escape(strings.leftRight)}</button></span><label id="umlToggle" title="${escape(strings.umlHint)}" hidden><input type="checkbox" id="uml"><span> ${escape(strings.uml)}</span></label><label id="compactToggle" title="${escape(strings.compactHint)}"><input type="checkbox" id="compact" checked><span> ${escape(strings.compact)}</span></label><button id="fold" title="${escape(strings.foldHint)}" hidden>${escape(strings.fold)}</button><span id="info"></span><div id="legend" data-colors="${LAYER_COLORS.length}"></div></div>
 <svg id="graph"></svg>
 <div id="relations"></div>
 <script nonce="${nonce}" src="${script}"></script>

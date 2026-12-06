@@ -41,6 +41,8 @@ const locale = localeOf(option("locale") ?? "en");
 const t = translator(readBundle(path.join(extension, "l10n", `bundle.l10n.${locale}.json`)), locale);
 const strings = graphStrings(t);
 const compact = !process.argv.includes("--flat");
+const direction = option("direction") === "left-right" ? "left-right" : "top-down";
+const layerOpt = option("layer") ?? "";
 const opened = (option("open") ?? "").split(",").filter(Boolean);
 const limit = option("limit") ? Number(option("limit")) : undefined;
 const focusGraph = module ? buildFocus(runs, module, peer, t) : buildGraph(runs, compact ? { opened, limit } : undefined, t);
@@ -61,10 +63,17 @@ const hide = (option("hide") ?? "").split(",").filter(Boolean);
 const hover = option("hover") ?? "";
 const host = `
 window.acquireVsCodeApi = () => ({ postMessage(message) {
-  if (message.type === "level") setTimeout(() => window.postMessage({ type: "graph", level: ${JSON.stringify(level)}, focus: ${JSON.stringify(module ? { module, peer } : undefined)}, graph: ${JSON.stringify(graph)}, uml: ${uml}, compact: ${compact}, opened: ${opened.length}, strings: ${JSON.stringify(strings)} }, "*"), 0);
+  if (message.type === "level") setTimeout(() => window.postMessage({ type: "graph", level: ${JSON.stringify(level)}, focus: ${JSON.stringify(module ? { module, peer } : undefined)}, graph: ${JSON.stringify(graph)}, uml: ${uml}, compact: ${compact}, direction: ${JSON.stringify(direction)}, opened: ${opened.length}, strings: ${JSON.stringify(strings)} }, "*"), 0);
 } });
 window.addEventListener("load", () => setTimeout(() => {
   for (const kind of ${JSON.stringify(hide.map((kind) => strings.kinds[kind]?.name ?? kind))}) [...document.querySelectorAll("#legend button.link")].find((b) => b.textContent === kind)?.click();
+  const layerSpec = ${JSON.stringify(layerOpt)};
+  if (layerSpec) {
+    const parts = layerSpec.split("-").map((s) => s.trim()).filter(Boolean);
+    const btn = (k) => document.querySelector(\`#legend button.layer[data-layer="\${k}"]\`);
+    if (parts[0]) btn(parts[0])?.click();
+    if (parts[1]) btn(parts[1])?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+  }
   const name = ${JSON.stringify(hover)};
   // A bundle's mark holds its number; opening one draws the lines again, so the marks are looked up after each click.
   const closed = () => [...document.querySelectorAll("g.badge")].find((g) => /^[0-9]+$/.test(g.querySelector("text")?.textContent ?? ""));

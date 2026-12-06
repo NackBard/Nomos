@@ -1,4 +1,4 @@
-// Draws the dependency graph in columns by dependency depth. Everything shown comes from facts.
+// Draws the directed layered dependency graph (D-070). Everything shown comes from facts.
 (function () {
   const vscode = acquireVsCodeApi();
   const svg = document.getElementById("graph");
@@ -8,12 +8,20 @@
   const legend = document.getElementById("legend");
   const colors = Number(legend.dataset.colors);
   const buttons = [...document.querySelectorAll("button[data-level]")];
+  const dirButtons = [...document.querySelectorAll("button[data-dir]")];
   const relations = document.getElementById("relations");
   let view = { x: 0, y: 0, k: 1 };
   let root;
   let marks = [];
   let links = [];
   let focused = false;
+  let direction = "top-down";
+  const isTD = () => direction === "top-down";
+  // Focused level or inclusive range { from, to }, toggled from the legend or band headers (D-070).
+  let levelRange = null;
+  let hoveredId = null;
+  let bandItems = [];
+  let layerButtons = [];
   // Kinds of links switched off in the legend; kept across redraws.
   const hidden = new Set();
   // Texts come from the host with the data, in the interface language (src/ui/graphStrings.ts, D-052).
@@ -36,17 +44,19 @@
   const CROWDED = 60;
   // Above this many named lines the names appear only on the links of the node under the pointer.
   const NAMED = 12;
-  // Distance between columns and rows of the layout. A row holds a node and the label under it: a node never grows past
-  // LARGEST and a label past LABEL_ROOM, so neither can reach the node of the next row.
+  // Distance between layers and nodes along the main and cross axes for both orientations (D-070).
   const COLUMN = 210;
   const ROW = 50;
+  const LAYER_TD = 135;
+  const COL_TD = 190;
   const LARGEST = 15;
   const LABEL_ROOM = ROW - 2 * LARGEST - 4;
   // Distance between the lanes of links that leave one side of a node, and the most they may spread in total.
   const LANE = 14;
   const LANES_SPREAD = 3 * ROW;
-  // Height a waypoint of a long link takes in its column: room for its line and a gap to the next one.
+  // Space a waypoint of a long link takes in its layer: room for its line and a gap to the next one.
   const WAYPOINT = 18;
+  const WAYPOINT_TD = 24;
   // UML classes (spec/structure.md): boxes keep their size in the diagram, like a drawing, and take the room they need.
   const BOX_GAP_X = 110;
   const BOX_GAP_Y = 34;
@@ -61,7 +71,7 @@
   let umlOn = false;
   let boxes = [];
   // The compact view (D-064): links of several kinds between two nodes are one line, a bundle, that opens on a click;
-  // links of one kind both ways are one line with a fin each way; lines from the types of the focused module to another
+  // links of one kind both ways are one line with an arrow each way; lines from the types of the focused module to another
   // module meet in a trunk; the host folds modules into folders.
   const compactBox = document.getElementById("compactToggle");
   const compactCheck = document.getElementById("compact");
@@ -89,9 +99,16 @@
   let scene = null;
   let nodeItems = [];
   let linkItems = [];
-  // Room a node takes in its column, and the width of a column that holds it.
-  const slotOf = (node) => (node.waypoint ? WAYPOINT : node.box ? node.box.h + BOX_GAP_Y : ROW);
-  const widthOf = (node) => (node.box ? node.box.w + BOX_GAP_X : COLUMN);
+  // Room a node takes along the cross axis (within a layer) and along the main axis (layer thickness).
+  const crossOf = (node) => isTD()
+    ? (node.waypoint ? WAYPOINT_TD : node.box ? node.box.w + BOX_GAP_X * 0.55 : COL_TD)
+    : (node.waypoint ? WAYPOINT : node.box ? node.box.h + BOX_GAP_Y : ROW);
+  const mainOf = (node) => isTD()
+    ? (node.box ? node.box.h + BOX_GAP_Y + 55 : LAYER_TD)
+    : (node.box ? node.box.w + BOX_GAP_X : COLUMN);
+  const mainStep = () => (isTD() ? LAYER_TD : COLUMN);
+  const crossStep = () => (isTD() ? COL_TD : ROW);
+  const waypointStep = () => (isTD() ? WAYPOINT_TD : WAYPOINT);
 
   function element(name, attributes, parent) {
     const node = document.createElementNS(ns, name);
@@ -140,64 +157,62 @@
     }
   }
 
-  // Dependencies on the left, dependents on the right, as in the legend. A column taller than rows is folded sideways, keeping its order.
-  function placeGroup(members, around, rows, top) {
+  // Entry points at layer 0 (top in top-down, left in left-right), base dependencies at the far end (D-070).
+  // A layer taller/wider than `limit` folds along the main axis, keeping its order.
+  function placeGroup(members, around, limit, offset, tracks) {
     const columns = [];
     for (const node of members) (columns[node.layer] ??= []).push(node);
-    const filled = columns.filter(Boolean);
-    orderColumns(filled, around);
-    // A waypoint needs room for one line, not for a node and its label. Only nodes count towards folding a column.
-    // A folded column puts its nodes on a grid of its largest node; a column is as wide as its widest node needs.
+    const filled = columns.map((col, layer) => col && { layer, nodes: col }).filter(Boolean);
+    orderColumns(filled.map((c) => c.nodes), around);
     const shape = (column) => {
       const real = column.filter((n) => !n.waypoint);
-      const wide = Math.max(1, Math.ceil(real.length / rows));
-      const cell = Math.max(ROW, ...real.map(slotOf));
-      const extent = wide > 1 ? Math.ceil(real.length / wide) * cell : column.reduce((sum, n) => sum + slotOf(n), 0);
-      return { wide, extent, cell, across: Math.max(COLUMN, ...real.map(widthOf)) };
+      const wide = Math.max(1, Math.ceil(real.length / limit));
+      const cell = Math.max(crossStep(), ...real.map(crossOf));
+      const extent = wide > 1 ? Math.ceil(real.length / wide) * cell : column.reduce((sum, n) => sum + crossOf(n), 0);
+      return { wide, extent, cell, across: Math.max(mainStep(), ...real.map(mainOf)) };
     };
-    const tallest = Math.max(...filled.map((column) => shape(column).extent));
-    let left = 0;
-    for (const column of filled) {
-      const { wide, extent, cell, across } = shape(column);
-      const first = top + (tallest - extent) / 2;
+    const crossMax = Math.max(...filled.map((c) => shape(c.nodes).extent));
+    for (const { layer, nodes: column } of filled) {
+      const { wide, extent, cell } = shape(column);
+      const track = tracks.get(layer);
+      const first = offset + (crossMax - extent) / 2;
       if (wide > 1) {
-        // A folded column keeps its nodes on a grid; the waypoints run between its first two sub-columns, in order.
         const real = column.filter((n) => !n.waypoint);
         const ways = column.filter((n) => n.waypoint);
+        const subStep = (track.end - track.start) / wide;
         real.forEach((node, i) => {
-          node.x = left + (i % wide + 0.5) * across;
-          node.y = first + (Math.floor(i / wide) + 0.5) * cell;
+          node._main = track.start + (i % wide + 0.5) * subStep;
+          node._cross = first + (Math.floor(i / wide) + 0.5) * cell;
         });
         ways.forEach((node, i) => {
-          node.x = left + across;
-          node.y = first + ((i + 0.5) * extent) / ways.length;
+          node._main = track.start + subStep;
+          node._cross = first + ((i + 0.5) * extent) / ways.length;
         });
+        column.folded = true;
       } else {
-        let y = first;
+        let pos = first;
         for (const node of column) {
-          node.x = left + across / 2;
-          node.y = y + slotOf(node) / 2;
-          y += slotOf(node);
+          node._main = (track.start + track.end) / 2;
+          node._cross = pos + crossOf(node) / 2;
+          pos += crossOf(node);
         }
       }
-      left += wide * across;
-      if (wide > 1) column.folded = true;
     }
-    straighten(filled, around);
-    return { width: left, height: tallest };
+    straighten(filled.map((c) => c.nodes), around);
+    return { crossSize: crossMax };
   }
 
   /**
-   * Moves waypoints towards the line between their neighbours, so a long link runs straight and its curve is
-   * symmetric, not bent wherever the ordering happened to put it. Nodes stay; a waypoint keeps its order in the column
-   * and its distance to the nodes and waypoints around it, so it never moves onto a node.
+   * Moves waypoints towards the line between their neighbours along the cross axis, so a long link runs straight and
+   * its curve is symmetric, not bent wherever the ordering happened to put it.
    */
   function straighten(columns, around) {
     const mean = (node) => {
-      const ys = around.get(node.id).map((n) => n.y);
-      return ys.reduce((sum, y) => sum + y, 0) / ys.length;
+      const cs = around.get(node.id).map((n) => n._cross);
+      return cs.reduce((sum, c) => sum + c, 0) / cs.length;
     };
-    const gap = (a, b) => (slotOf(a) + slotOf(b)) / 2;
+    const gap = (a, b) => (crossOf(a) + crossOf(b)) / 2;
+    const wp = waypointStep();
     for (let pass = 0; pass < 16; pass++) {
       for (const column of pass % 2 ? [...columns].reverse() : columns) {
         if (column.folded) continue;
@@ -207,25 +222,24 @@
           while (j < column.length && column[j].waypoint) j++;
           const run = column.slice(i, j);
           const above = column[i - 1], below = column[j];
-          const ys = run.map(mean);
-          // Keep the order and the gaps: push down from the node above, then up from the node below, then down again.
-          const top = above ? above.y + gap(above, run[0]) : -Infinity;
-          const bottom = below ? below.y - gap(below, run[run.length - 1]) : Infinity;
-          const down = () => {
-            let limit = top;
-            for (let k = 0; k < ys.length; k++) {
-              ys[k] = Math.max(ys[k], limit);
-              limit = ys[k] + WAYPOINT;
+          const cs = run.map(mean);
+          const lo = above ? above._cross + gap(above, run[0]) : -Infinity;
+          const hi = below ? below._cross - gap(below, run[run.length - 1]) : Infinity;
+          const forward = () => {
+            let limit = lo;
+            for (let k = 0; k < cs.length; k++) {
+              cs[k] = Math.max(cs[k], limit);
+              limit = cs[k] + wp;
             }
           };
-          down();
-          let limit = bottom;
-          for (let k = ys.length - 1; k >= 0; k--) {
-            ys[k] = Math.min(ys[k], limit);
-            limit = ys[k] - WAYPOINT;
+          forward();
+          let limit = hi;
+          for (let k = cs.length - 1; k >= 0; k--) {
+            cs[k] = Math.min(cs[k], limit);
+            limit = cs[k] - wp;
           }
-          down();
-          run.forEach((node, k) => (node.y = ys[k]));
+          forward();
+          run.forEach((node, k) => (node._cross = cs[k]));
           i = j;
         }
       }
@@ -264,33 +278,105 @@
       }
     }
     const { groups, lone } = components(all, around);
-    // A column folds only when it is really tall: folding puts nodes of one depth side by side, which reads as two depths.
-    // Classes are far larger than dots, so their columns fold by area, not by count.
     const mean = (f) => nodes.reduce((sum, n) => sum + f(n), 0) / nodes.length;
-    const rows = umlOn
-      ? Math.max(3, Math.round(Math.sqrt((nodes.length * mean(widthOf)) / (mean(slotOf) * aspect))))
-      : Math.max(12, Math.round(Math.sqrt(nodes.length * COLUMN / (ROW * aspect))));
-    let top = 0;
-    let width = COLUMN * 4;
+    const effAspect = isTD() ? 1 / Math.max(aspect, 0.25) : aspect;
+    const limit = umlOn
+      ? Math.max(3, Math.round(Math.sqrt((nodes.length * mean(mainOf)) / (mean(crossOf) * effAspect))))
+      : isTD()
+        ? Math.max(8, Math.round(Math.sqrt(nodes.length * mainStep() / (crossStep() * effAspect))))
+        : Math.max(12, Math.round(Math.sqrt(nodes.length * mainStep() / (crossStep() * effAspect))));
+
+    // Shared layer tracks across all connected components so every node of layer k aligns in band k (D-070).
+    const layerSpan = new Map();
     for (const group of groups) {
-      const size = placeGroup(group, around, rows, top);
-      top += size.height + ROW;
-      width = Math.max(width, size.width);
+      const byLayer = new Map();
+      for (const node of group) {
+        if (!byLayer.has(node.layer)) byLayer.set(node.layer, []);
+        byLayer.get(node.layer).push(node);
+      }
+      for (const [layer, col] of byLayer) {
+        const real = col.filter((n) => !n.waypoint);
+        const wide = Math.max(1, Math.ceil(real.length / limit));
+        const across = Math.max(mainStep(), ...real.map(mainOf));
+        layerSpan.set(layer, Math.max(layerSpan.get(layer) ?? 0, wide * across));
+      }
     }
-    const across = Math.max(COLUMN, ...lone.map(widthOf));
-    const cell = Math.max(ROW, ...lone.map(slotOf));
-    const perRow = Math.max(1, Math.floor(width / across));
-    lone.forEach((node, i) => {
-      node.x = (i % perRow + 0.5) * across;
-      node.y = top + (Math.floor(i / perRow) + 0.5) * cell;
-    });
-    // Columns are wider than rows are tall, so a short graph is stretched to use the height of the page. Classes are
-    // not: they already fill their rows.
-    const ys = all.map((n) => n.y);
-    const tall = Math.max(...ys) - Math.min(...ys) + ROW;
-    const stretch = Math.min(3, (Math.max(...all.map((n) => n.x)) + COLUMN / 2) / aspect / tall);
-    if (stretch > 1 && !umlOn) for (const node of all) node.y *= stretch;
-    return { index, routes };
+    const sortedLayers = [...layerSpan.keys()].sort((a, b) => a - b);
+    const tracks = new Map();
+    let mainCursor = 0;
+    for (const layer of sortedLayers) {
+      const span = layerSpan.get(layer);
+      tracks.set(layer, { layer, start: mainCursor, end: mainCursor + span });
+      mainCursor += span;
+    }
+
+    let crossCursor = 0;
+    const crossGap = isTD() ? COL_TD * 0.6 : ROW;
+    for (const group of groups) {
+      const size = placeGroup(group, around, limit, crossCursor, tracks);
+      crossCursor += size.crossSize + crossGap;
+    }
+    const groupCrossExtent = Math.max(crossCursor - (groups.length ? crossGap : 0), crossStep() * 3);
+
+    // Project (main, cross) to (x, y) for all connected nodes and waypoints.
+    for (const group of groups) {
+      for (const node of group) {
+        node.x = isTD() ? node._cross : node._main;
+        node.y = isTD() ? node._main : node._cross;
+      }
+    }
+
+    // Stretch short left-right graphs vertically to use the page height; top-down already balances naturally.
+    if (!isTD() && !umlOn && groups.length) {
+      const connected = groups.flat();
+      const ys = connected.map((n) => n.y);
+      const tall = Math.max(...ys) - Math.min(...ys) + ROW;
+      const stretch = Math.min(3, (mainCursor + COLUMN / 2) / aspect / tall);
+      if (stretch > 1) {
+        for (const node of connected) node.y *= stretch;
+        crossCursor *= stretch;
+      }
+    }
+
+    // Build visual band rectangles for connected layers.
+    const bands = [];
+    if (groups.length) {
+      const connected = groups.flat();
+      const padLo = isTD() ? 90 : 40;
+      const padHi = isTD() ? 40 : 30;
+      const crossMin = Math.min(...connected.map((n) => (isTD() ? n.x : n.y))) - (isTD() ? COL_TD / 2 : ROW / 2) - padLo;
+      const crossMax = Math.max(...connected.map((n) => (isTD() ? n.x : n.y))) + (isTD() ? COL_TD / 2 : ROW / 2) + padHi;
+      for (const layer of sortedLayers) {
+        const tr = tracks.get(layer);
+        bands.push({ layer, start: tr.start, end: tr.end, crossStart: crossMin, crossEnd: crossMax });
+      }
+    }
+
+    // Standalone nodes (no links) sit in a dedicated band after the connected graph.
+    let loneBand = null;
+    if (lone.length) {
+      const across = Math.max(isTD() ? COL_TD : COLUMN, ...lone.map((n) => (n.box ? n.box.w + BOX_GAP_X * 0.6 : isTD() ? COL_TD : COLUMN)));
+      const cell = Math.max(isTD() ? LAYER_TD * 0.75 : ROW, ...lone.map((n) => (n.box ? n.box.h + BOX_GAP_Y : isTD() ? LAYER_TD * 0.75 : ROW)));
+      const span = isTD() ? Math.max(groupCrossExtent, across * 4) : Math.max(mainCursor, COLUMN * 4);
+      const perRow = Math.max(1, Math.floor(span / across));
+      const baseTop = isTD() ? mainCursor + (groups.length ? 30 : 0) : (groups.length ? crossCursor + ROW : 0);
+      const baseLeft = isTD() && bands.length ? bands[0].crossStart + 50 : 0;
+      lone.forEach((node, i) => {
+        node.lone = true;
+        node.x = baseLeft + (i % perRow + 0.5) * across;
+        node.y = baseTop + (Math.floor(i / perRow) + 0.5) * cell;
+      });
+      const rowsUsed = Math.ceil(lone.length / perRow);
+      loneBand = {
+        standalone: true,
+        x: Math.min(...lone.map((n) => n.x)) - across / 2,
+        y: baseTop,
+        w: Math.max(perRow * across, bands.length && isTD() ? bands[0].crossEnd - bands[0].crossStart : mainCursor),
+        h: rowsUsed * cell,
+      };
+    }
+
+    return { index, routes, bands, loneBand };
   }
 
   function polygon(x, y, r, corners, turn) {
@@ -324,11 +410,12 @@
     return 5 + Math.min(6, Math.sqrt(Math.max(node.size, 1)) / 3);
   }
 
-  // A fin: two short strokes slanting back from a point on the line, opening against the direction of the link.
-  function finPath(tip, ux, uy, length) {
-    const width = length * 0.75;
+  // A compact filled arrowhead pointing along (ux, uy) (D-070).
+  function arrowPath(tip, ux, uy, length) {
+    const width = length * 0.52;
     const bx = tip.x - ux * length, by = tip.y - uy * length;
-    return `M${bx - uy * width} ${by + ux * width}L${tip.x} ${tip.y}L${bx + uy * width} ${by - ux * width}`;
+    const nx = tip.x - ux * length * 0.78, ny = tip.y - uy * length * 0.78;
+    return `M${tip.x} ${tip.y}L${bx - uy * width} ${by + ux * width}L${nx} ${ny}L${bx + uy * width} ${by - ux * width}Z`;
   }
 
   // ---- UML classes -----------------------------------------------------------------------------------------------
@@ -437,21 +524,28 @@
     // Zooming out moves nodes closer but keeps them and their labels readable.
     const size = 1 / Math.min(view.k, 1);
     root.classList.toggle("quiet", marks.length > CROWDED && view.k < 1);
-    for (const { node, circle, label } of marks) {
+    for (const { node, circle, ring, label } of marks) {
       const r = node.role === "module" && focused ? LARGEST : Math.min(radius(node) * size, LARGEST);
       node.r = r;
       circle.setAttribute("d", shapePath(node.shape, node.x, node.y, r));
       circle.setAttribute("data-r", r);
       circle.setAttribute("stroke-width", (node.cycle ? 3 : 1) * size);
+      if (ring) {
+        ring.setAttribute("d", shapePath(node.shape, node.x, node.y, r + 3.5 * size));
+        ring.setAttribute("stroke-width", 1.5 * size);
+      }
       // The label sits under the node; its size stops growing where it would reach the node of the next row.
       const font = Math.min(12 * size, LABEL_ROOM);
       label.setAttribute("x", node.x);
       label.setAttribute("y", node.y + r + font);
       label.setAttribute("font-size", font);
     }
+    for (const item of bandItems) {
+      if (item.label) item.label.setAttribute("font-size", Math.min(11 * size, 16));
+    }
     for (const { fins, badge, via, viaAt } of links) {
-      const length = 5 * size;
-      for (const { el, at, ux, uy } of fins) el.setAttribute("d", finPath({ x: at.x + (ux * length) / 2, y: at.y + (uy * length) / 2 }, ux, uy, length));
+      const length = 7.5 * size;
+      for (const { el, at, ux, uy } of fins) el.setAttribute("d", arrowPath({ x: at.x + (ux * length) / 2, y: at.y + (uy * length) / 2 }, ux, uy, length));
       if (badge) {
         badge.circle.setAttribute("r", Math.min(7 * size, LARGEST));
         badge.label.setAttribute("font-size", Math.min(9 * size, LABEL_ROOM));
@@ -509,9 +603,38 @@
     }
   }
 
+  function inLevelRange(layer) {
+    return levelRange !== null && layer >= levelRange.from && layer <= levelRange.to;
+  }
+
+  function updateLevelUI() {
+    for (const btn of layerButtons) {
+      const k = Number(btn.dataset.layer);
+      btn.setAttribute("aria-pressed", String(inLevelRange(k)));
+    }
+    for (const item of bandItems) {
+      const active = inLevelRange(item.layer);
+      item.bg.classList.toggle("band-active", active);
+      if (item.label) item.label.classList.toggle("active", active);
+    }
+  }
+
+  function selectLevel(k, extend) {
+    if (extend && levelRange) {
+      levelRange = { from: Math.min(levelRange.from, k), to: Math.max(levelRange.to, k) };
+    } else if (levelRange && levelRange.from === k && levelRange.to === k) {
+      levelRange = null;
+    } else {
+      levelRange = { from: k, to: k };
+    }
+    updateLevelUI();
+    updateHighlight();
+  }
+
   function showLegend(graph) {
     const { nodes, edges, groups } = graph;
     legend.replaceChildren();
+    layerButtons = [];
     const add = (mark, text) => {
       const entry = document.createElement("span");
       const dot = entry.appendChild(document.createElement("i"));
@@ -522,12 +645,23 @@
     if (groups) {
       groups.forEach((name, i) => add(`layer-${i}`, name));
     } else {
-      legend.append(S.depth);
-      const deepest = Math.max(...nodes.map((n) => n.layer));
-      for (let layer = 0; layer <= Math.min(deepest, colors - 1); layer++) {
-        add(`layer-${layer}`, layer === colors - 1 && deepest >= colors ? `${layer}+` : `${layer}`);
+      legend.append(S.levels);
+      const present = [...new Set(nodes.filter((n) => !n.lone).map((n) => n.layer))].sort((a, b) => a - b);
+      const layers = present.length ? present : [...new Set(nodes.map((n) => n.layer))].sort((a, b) => a - b);
+      for (const layer of layers) {
+        const btn = legend.appendChild(document.createElement("button"));
+        btn.className = "layer";
+        btn.dataset.layer = String(layer);
+        btn.title = S.levelHint;
+        btn.setAttribute("aria-pressed", String(inLevelRange(layer)));
+        const dot = btn.appendChild(document.createElement("i"));
+        dot.className = `layer-${Math.min(layer, colors - 1)}`;
+        btn.append(String(layer));
+        btn.addEventListener("click", (event) => selectLevel(layer, event.shiftKey));
+        layerButtons.push(btn);
       }
     }
+    if (nodes.some((n) => n.entry)) add("entry", S.entryLegend);
     if (nodes.some((n) => n.cycle)) add("cycle", S.cycle);
     // Each kind of link is a switch: hiding the others leaves, for example, the inheritance hierarchy alone.
     for (const kind of [...new Set(edges.map((e) => e.kind))].sort()) {
@@ -541,7 +675,7 @@
         for (const mark of relationMarks(kind, { x: 2, y: 6 }, { x: 1, y: 0 }, { x: 28, y: 6 }, { x: 1, y: 0 }, 0.6)) element("path", { d: mark.d, class: `mark ${mark.cls} kind-${kind}` }, sample);
       } else {
         element("path", { d: "M1 6H22", class: `edge kind-${kind}` }, sample);
-        element("path", { d: finPath({ x: 17, y: 6 }, 1, 0, 4), class: `head kind-${kind}` }, sample);
+        element("path", { d: arrowPath({ x: 22, y: 6 }, 1, 0, 6), class: `head kind-${kind}` }, sample);
       }
       toggle.append(kindOf(kind).name);
       toggle.addEventListener("click", () => {
@@ -577,6 +711,7 @@
    * pulls the curve into its lane.
    */
   function assignLanes(items) {
+    const td = isTD();
     const sides = new Map();
     const lanes = items.map(() => ({ a: { start: 0, bend: 0 }, b: { start: 0, bend: 0 } }));
     const add = (node, side, entry) => {
@@ -584,36 +719,40 @@
       if (!sides.has(key)) sides.set(key, { node, side, entries: [] });
       sides.get(key).entries.push(entry);
     };
-    // Links between two nodes of one column (members of a cycle) are brackets left of the column: each pair of nodes gets
-    // its brackets nested one inside the other, in a stable order, instead of lanes.
+    // Links between two nodes of one layer (members of a cycle) become brackets outside the layer.
     const brackets = new Map();
-    // The other end of a lane is the next point of the route: a waypoint for a long link, so lanes follow the real path.
     items.forEach((item, i) => {
       const route = item.route;
       const a = route[0], next = route[1], b = route[route.length - 1], previous = route[route.length - 2];
-      if (route.length === 2 && a.x === b.x) {
+      const sameMain = td ? a.y === b.y : a.x === b.x;
+      if (route.length === 2 && sameMain) {
         const key = [a.id, b.id].sort().join("\u0000");
         if (!brackets.has(key)) brackets.set(key, []);
         brackets.get(key).push({ lane: lanes[i], kind: item.kind, index: i });
         return;
       }
-      add(a, a.x <= next.x ? 1 : -1, { lane: lanes[i].a, other: next, kind: item.kind, index: i, item, into: false });
-      add(b, previous.x <= b.x ? -1 : 1, { lane: lanes[i].b, other: previous, kind: item.kind, index: i, item, into: true });
+      const sideA = td ? (a.y <= next.y ? 1 : -1) : (a.x <= next.x ? 1 : -1);
+      const sideB = td ? (previous.y <= b.y ? -1 : 1) : (previous.x <= b.x ? -1 : 1);
+      add(a, sideA, { lane: lanes[i].a, other: next, kind: item.kind, index: i, item, into: false });
+      add(b, sideB, { lane: lanes[i].b, other: previous, kind: item.kind, index: i, item, into: true });
     });
     // In the compact view the lines that reach one side of another module from the types of the focused one meet in a
     // trunk in front of it. UML relations keep their own ends: the end is what says their kind.
     const trunks = [];
     for (const { node, side, entries } of sides.values()) {
       if (!compactOn || !focused || node.role !== "module" || entries.length < TRUNK_MIN || entries.some((e) => e.kind.startsWith("uml-"))) continue;
-      const join = { x: node.x + side * TRUNK, y: node.y };
+      const join = td ? { x: node.x, y: node.y + side * TRUNK } : { x: node.x + side * TRUNK, y: node.y };
       for (const entry of entries) entry.lane.join = join;
       trunks.push({ node, side, join, entries: entries.splice(0) });
     }
     for (const { node, entries } of sides.values()) {
-      entries.sort((p, q) => p.other.y - q.other.y || p.other.x - q.other.x || (p.kind < q.kind ? -1 : p.kind > q.kind ? 1 : 0) || p.index - q.index);
+      entries.sort((p, q) => td
+        ? (p.other.x - q.other.x || p.other.y - q.other.y || (p.kind < q.kind ? -1 : p.kind > q.kind ? 1 : 0) || p.index - q.index)
+        : (p.other.y - q.other.y || p.other.x - q.other.x || (p.kind < q.kind ? -1 : p.kind > q.kind ? 1 : 0) || p.index - q.index));
       const step = entries.length > 1 ? Math.min(LANE, LANES_SPREAD / (entries.length - 1)) : 0;
-      // A class has a whole side to leave from: its links start at their own heights, not from one point.
-      const inside = node.box ? node.box.h / 2 - 6 : (node.role === "module" && focused ? LARGEST : radius(node)) * 0.6;
+      const inside = node.box
+        ? (td ? node.box.w / 2 - 6 : node.box.h / 2 - 6)
+        : (node.role === "module" && focused ? LARGEST : radius(node)) * 0.6;
       entries.forEach((entry, rank) => {
         const offset = (rank - (entries.length - 1) / 2) * step;
         entry.lane.bend = offset;
@@ -627,21 +766,23 @@
     return { lanes, trunks };
   }
 
-  /**
-   * Cubic pieces through the points of a route. At the two nodes a line leaves and arrives horizontally, in its lane;
-   * through waypoints it runs on as a Catmull-Rom spline, without a wave at each one.
-   */
   // Where a line meets a node on the side facing the given way: the centre of a dot, the border of a class.
   const edgeX = (node, way) => node.x + (node.box ? (way >= 0 ? 1 : -1) * node.box.w / 2 : 0);
+  const edgeY = (node, way) => node.y + (node.box ? (way >= 0 ? 1 : -1) * node.box.h / 2 : 0);
 
   function curveThrough(path, lane) {
+    const td = isTD();
     // A line that joins a trunk ends at the joint instead of the node.
     const route = lane.a.join || lane.b.join ? path.map((p, i) => (i === 0 && lane.a.join) || (i === path.length - 1 && lane.b.join) || p) : path;
     const last = route.length - 2;
     if (last === 0 && lane.bracket !== undefined) {
-      // A bracket to the left of the column, where the links to dependencies leave and fewer lines run (none at depth 0):
-      // wider for nodes further apart, and one lane wider for each link before it.
       const [from, to] = route;
+      if (td) {
+        const reach = 28 + Math.abs(to.x - from.x) * 0.25 + lane.bracket * LANE;
+        const a = { x: from.x + (from.box ? lane.bracket * 6 - 6 : 0), y: edgeY(from, -1) };
+        const b = { x: to.x + (to.box ? lane.bracket * 6 + 6 : 0), y: edgeY(to, -1) };
+        return [{ start: a, c1: { x: a.x, y: a.y - reach }, c2: { x: b.x, y: b.y - reach }, end: b }];
+      }
       const reach = 28 + Math.abs(to.y - from.y) * 0.3 + lane.bracket * LANE;
       const a = { x: edgeX(from, -1), y: from.y + (from.box ? lane.bracket * 6 - 6 : 0) };
       const b = { x: edgeX(to, -1), y: to.y + (to.box ? lane.bracket * 6 + 6 : 0) };
@@ -649,6 +790,19 @@
     }
     if (last === 0) {
       const [from, to] = route;
+      if (td) {
+        const way = from.y <= to.y ? 1 : -1;
+        const start = { x: from.x + lane.a.start, y: edgeY(from, way) };
+        const end = { x: to.x + lane.b.start, y: edgeY(to, -way) };
+        const bend = Math.max(Math.abs(end.y - start.y) / 2, 36);
+        const near = way * bend;
+        return [{
+          start,
+          c1: { x: from.x + lane.a.bend, y: start.y + near },
+          c2: { x: to.x + lane.b.bend, y: end.y - near },
+          end,
+        }];
+      }
       const way = from.x <= to.x ? 1 : -1;
       const start = { x: edgeX(from, way), y: from.y + lane.a.start };
       const end = { x: edgeX(to, -way), y: to.y + lane.b.start };
@@ -661,16 +815,22 @@
         end,
       }];
     }
-    // Every point gets a tangent of the same scale, so the handles on both sides of a point are equally long and an
-    // arc over a symmetric route is symmetric. At the nodes the tangent is horizontal, as long as the first and last spans.
     const tangent = (i) => {
-      if (i === 0) return { x: route[1].x - route[0].x, y: 0 };
-      if (i === route.length - 1) return { x: route[i].x - route[i - 1].x, y: 0 };
+      if (i === 0) return td ? { x: 0, y: route[1].y - route[0].y } : { x: route[1].x - route[0].x, y: 0 };
+      if (i === route.length - 1) return td ? { x: 0, y: route[i].y - route[i - 1].y } : { x: route[i].x - route[i - 1].x, y: 0 };
       return { x: (route[i + 1].x - route[i - 1].x) / 2, y: (route[i + 1].y - route[i - 1].y) / 2 };
     };
     return route.slice(0, -1).map((from, k) => {
       const to = route[k + 1];
       const out = tangent(k), into = tangent(k + 1);
+      if (td) {
+        return {
+          start: { x: from.x + (k === 0 ? lane.a.start : 0), y: k === 0 ? edgeY(from, to.y - from.y) : from.y },
+          c1: { x: from.x + out.x / 3 + (k === 0 ? lane.a.bend : 0), y: from.y + out.y / 3 },
+          c2: { x: to.x - into.x / 3 + (k === last ? lane.b.bend : 0), y: to.y - into.y / 3 },
+          end: { x: to.x + (k === last ? lane.b.start : 0), y: k === last ? edgeY(to, from.y - to.y) : to.y },
+        };
+      }
       return {
         start: { x: k === 0 ? edgeX(from, to.x - from.x) : from.x, y: from.y + (k === 0 ? lane.a.start : 0) },
         c1: { x: from.x + out.x / 3, y: from.y + out.y / 3 + (k === 0 ? lane.a.bend : 0) },
@@ -696,11 +856,26 @@
     return { at, ux: direction.x, uy: direction.y };
   }
 
-  function highlight(id, items) {
+  function updateHighlight() {
+    const items = everything();
+    if (hoveredId !== null) {
+      for (const item of items) {
+        const near = item.ids.has(hoveredId);
+        item.element.classList.toggle("dim", !near);
+        item.element.classList.toggle("near", near);
+      }
+      return;
+    }
+    if (levelRange !== null) {
+      for (const item of items) {
+        const near = item.layers ? item.layers.some((l) => inLevelRange(l)) : false;
+        item.element.classList.toggle("dim", !near);
+        item.element.classList.toggle("near", near);
+      }
+      return;
+    }
     for (const item of items) {
-      const near = id === null || item.ids.has(id);
-      item.element.classList.toggle("dim", !near);
-      item.element.classList.toggle("near", id !== null && near);
+      item.element.classList.remove("dim", "near");
     }
   }
 
@@ -772,14 +947,17 @@
   }
 
   function drawItem(item, segments) {
-    const { index, lineLayer, headLayer } = scene;
+    const { index, lineLayer, headLayer, graph } = scene;
     const d = `M${segments[0].start.x} ${segments[0].start.y}` + segments.map((s) => `C${s.c1.x} ${s.c1.y} ${s.c2.x} ${s.c2.y} ${s.end.x} ${s.end.y}`).join("");
     const edge = item.edges[0];
+    const fromNode = index.get(item.from), toNode = index.get(item.to);
+    const skip = !graph.groups && Math.abs(fromNode.layer - toNode.layer) > 1;
+    const skipCls = skip ? " skip" : "";
     const pair = item.bundle || item.edges.length > 1 && !edge.pair ? undefined : edge.pair;
     const parts = [];
     // A cycle keeps the line of its kind and gets a red underlay.
-    if (item.edges.some((e) => e.cycle)) parts.push(element("path", { d, class: "halo" }, lineLayer));
-    const line = element("path", { d, class: item.bundle ? "edge bundle" : `edge kind-${item.kind}` }, lineLayer);
+    if (item.edges.some((e) => e.cycle)) parts.push(element("path", { d, class: `halo${skipCls}` }, lineLayer));
+    const line = element("path", { d, class: `${item.bundle ? "edge bundle" : `edge kind-${item.kind}`}${skipCls}` }, lineLayer);
     if (item.bundle) line.style.strokeWidth = thickness(weightOf(item.edges));
     const hit = element("path", { d, class: item.bundle || pair ? "hit open" : "hit" }, lineLayer);
     parts.push(line, hit);
@@ -790,24 +968,22 @@
       const first = segments[0], last = segments[segments.length - 1];
       const su = unit(first.c1.x - first.start.x, first.c1.y - first.start.y);
       const eu = unit(last.end.x - last.c2.x, last.end.y - last.c2.y);
-      for (const mark of relationMarks(edge.kind, first.start, su, last.end, eu)) parts.push(element("path", { d: mark.d, class: `mark ${mark.cls} kind-${edge.kind}` }, headLayer));
+      for (const mark of relationMarks(edge.kind, first.start, su, last.end, eu)) parts.push(element("path", { d: mark.d, class: `mark ${mark.cls} kind-${edge.kind}${skipCls}` }, headLayer));
       const name = edge.label ?? (edge.kind === "uml-embed" ? "«embed»" : undefined);
       if (name) {
         // The role name sits near the end it names, above the line, with the multiplicity of a collection: two links
         // to one class end close together, and separate labels for the multiplicity would stack on each other.
         const anchor = edge.kind === "uml-embed" ? { x: first.start.x + su.x * 34, y: first.start.y + su.y * 34 } : { x: last.end.x - eu.x * 26, y: last.end.y - eu.y * 26 };
-        const role = element("text", { class: "role", x: anchor.x, y: anchor.y - 5 }, headLayer);
+        const role = element("text", { class: `role${skipCls}`, x: anchor.x, y: anchor.y - 5 }, headLayer);
         role.textContent = edge.many ? `${name} [*]` : name;
         parts.push(role);
       }
     } else {
-      // Other links carry a fin in the middle, pointing to the target: at the target it would hide under the label, which
-      // hangs on the side links arrive from, and many fins would pile up at one node. A line both ways has a fin each way,
-      // a bundle has them on both sides of its number.
-      const spots = item.bundle ? [0.3, 0.7] : item.forward && item.backward ? [0.4, 0.6] : [item.spot ?? 0.5, item.spot ?? 0.5];
+      // Filled arrowhead shifted towards the target so direction reads at a glance without colliding with labels (D-070).
+      const spots = item.bundle ? [0.7, 0.3] : item.forward && item.backward ? [0.62, 0.38] : [item.spot ?? 0.62, item.spot ?? 0.38];
       const fin = (t, way) => {
         const { at, ux, uy } = pointAt(segments, t);
-        const el = element("path", { class: item.bundle ? "head bundle" : `head kind-${item.kind}` }, headLayer);
+        const el = element("path", { class: `${item.bundle ? "head bundle" : `head kind-${item.kind}`}${skipCls}` }, headLayer);
         parts.push(el);
         fins.push({ el, at, ux: ux * way, uy: uy * way });
       };
@@ -822,25 +998,28 @@
     };
     if (item.bundle) {
       badge = badgeAt(pointAt(segments, 0.5).at, String(item.edges.length), text, openBundle, parts);
+      if (skip) parts[parts.length - 1].classList.add("skip");
       hit.addEventListener("click", openBundle);
     } else if (pair) {
       hit.addEventListener("click", () => vscode.postMessage({ type: "focus", module: pair[0], peer: pair[1] }));
     }
-    // A line to a folded module says which of its types it reaches (or which come from it), faintly, above the fin.
+    // A line to a folded module says which of its types it reaches (or which come from it), faintly, above the arrow.
     if (item.edges.length === 1 && edge.via?.length) {
-      via = element("text", { class: "via" }, headLayer);
+      via = element("text", { class: `via${skipCls}` }, headLayer);
       via.textContent = edge.via.length > 2 ? `${edge.via.slice(0, 2).join(", ")} +${edge.via.length - 2}` : edge.via.join(", ");
       viaAt = pointAt(segments, item.spot ?? 0.5);
       parts.push(via);
     }
     links.push({ fins, badge, via, viaAt });
     const ids = new Set([item.from, item.to]);
-    for (const part of parts) linkItems.push({ element: part, ids });
+    const layers = [fromNode.layer, toNode.layer];
+    for (const part of parts) linkItems.push({ element: part, ids, layers });
   }
 
-  // The common part of the lines that meet in front of a module: from the joint to the module, a fin for each way they go.
+  // The common part of the lines that meet in front of a module: from the joint to the module, an arrow for each way they go.
   function drawTrunk({ node, side, join, entries }) {
-    const { lineLayer, headLayer } = scene;
+    const td = isTD();
+    const { lineLayer, headLayer, index } = scene;
     const d = `M${join.x} ${join.y}L${node.x} ${node.y}`;
     const items = entries.map((e) => e.item);
     const edges = items.flatMap((i) => i.edges);
@@ -854,16 +1033,17 @@
     const inward = entries.some((e) => (e.into && e.item.forward) || (!e.into && e.item.backward));
     const outward = entries.some((e) => (!e.into && e.item.forward) || (e.into && e.item.backward));
     const fins = [];
-    const at = (t) => ({ x: join.x + (node.x - join.x) * t, y: join.y });
+    const at = (t) => ({ x: join.x + (node.x - join.x) * t, y: join.y + (node.y - join.y) * t });
     for (const [go, t, way] of [[inward, inward && outward ? 0.35 : 0.45, -side], [outward, inward && outward ? 0.6 : 0.45, side]]) {
       if (!go) continue;
       const el = element("path", { class: "head bundle" }, headLayer);
       parts.push(el);
-      fins.push({ el, at: at(t), ux: way, uy: 0 });
+      fins.push({ el, at: at(t), ux: td ? 0 : way, uy: td ? way : 0 });
     }
     links.push({ fins });
     const ids = new Set([node.id, ...items.flatMap((i) => [i.from, i.to])]);
-    for (const part of parts) linkItems.push({ element: part, ids });
+    const layers = [...new Set([node.layer, ...items.flatMap((i) => [index.get(i.from).layer, index.get(i.to).layer])])];
+    for (const part of parts) linkItems.push({ element: part, ids, layers });
   }
 
   function drawLinks() {
@@ -895,9 +1075,50 @@
         drawLinks();
       }, parts);
       links.push({ fins: [], badge });
-      for (const part of parts) linkItems.push({ element: part, ids: new Set([pair.from, pair.to]) });
+      const layers = [scene.index.get(pair.from).layer, scene.index.get(pair.to).layer];
+      for (const part of parts) linkItems.push({ element: part, ids: new Set([pair.from, pair.to]), layers });
     }
+    updateHighlight();
     apply();
+  }
+
+  function drawBands(bands, loneBand, graph, bandLayer) {
+    bandItems = [];
+    const td = isTD();
+    bands.forEach((band, idx) => {
+      const x = td ? band.crossStart : band.start;
+      const y = td ? band.start : band.crossStart;
+      const w = td ? band.crossEnd - band.crossStart : band.end - band.start;
+      const h = td ? band.end - band.start : band.crossEnd - band.crossStart;
+      const bg = element("rect", { class: `band-bg${idx % 2 ? " band-alt" : ""}`, x, y, width: w, height: h, rx: 4 }, bandLayer);
+      if (idx > 0) {
+        if (td) element("line", { class: "band-line", x1: x, y1: y, x2: x + w, y2: y }, bandLayer);
+        else element("line", { class: "band-line", x1: x, y1: y, x2: x, y2: y + h }, bandLayer);
+      }
+      const hasEntry = !graph.groups && graph.nodes.some((n) => !n.lone && n.layer === band.layer && n.entry);
+      const caption = graph.groups
+        ? (graph.groups[band.layer] ?? fmt(S.levelLabel, band.layer))
+        : hasEntry ? `${fmt(S.levelLabel, band.layer)} · ${S.entry}` : fmt(S.levelLabel, band.layer);
+      const lx = td ? x + 12 : x + w / 2;
+      const ly = td ? y + 18 : y + 18;
+      const label = element("text", { class: "band-label", x: lx, y: ly, style: td ? "text-anchor: start" : "text-anchor: middle" }, bandLayer);
+      label.textContent = caption;
+      if (!graph.groups) {
+        element("title", {}, label).textContent = S.levelHint;
+        label.addEventListener("pointerdown", (event) => event.stopPropagation());
+        label.addEventListener("click", (event) => {
+          event.stopPropagation();
+          selectLevel(band.layer, event.shiftKey);
+        });
+      }
+      bandItems.push({ layer: band.layer, bg, label });
+    });
+    if (loneBand) {
+      element("rect", { class: "band-bg", x: loneBand.x, y: loneBand.y, width: loneBand.w, height: loneBand.h, rx: 4 }, bandLayer);
+      const label = element("text", { class: "band-label", x: loneBand.x + 10, y: loneBand.y + 16, style: "text-anchor: start; cursor: default" }, bandLayer);
+      label.textContent = S.standalone;
+    }
+    updateLevelUI();
   }
 
   const everything = () => [...nodeItems, ...linkItems];
@@ -907,6 +1128,7 @@
       b.setAttribute("aria-pressed", String(b.dataset.level === level));
       if (b.dataset.level === "type") b.disabled = !focus;
     });
+    dirButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dir === direction)));
     focused = level === "type";
     // UML applies to the types level; the host keeps the choice while the user moves between modules.
     umlBox.hidden = !focused;
@@ -923,26 +1145,31 @@
     links = [];
     nodeItems = [];
     linkItems = [];
+    bandItems = [];
     scene = null;
+    levelRange = null;
+    hoveredId = null;
     expanded.clear();
     legend.replaceChildren();
     if (!graph.nodes.length) {
       info.textContent = focused ? fmt(S.noTypeLinks, title(level, focus)) : S.noData;
       return;
     }
-    showLegend(graph);
     root.classList.toggle("busy", graph.edges.filter((e) => e.via?.length).length > NAMED);
     const box = svg.getBoundingClientRect();
     const top = bar.getBoundingClientRect().bottom;
     // The layout places one route per pair of nodes; the links of a pair follow it in lanes.
     const pairs = pairsOf(graph.edges);
-    const { index, routes } = layout(graph.nodes, pairs, box.width / Math.max(box.height - top, 1) || 1.5);
+    const { index, routes, bands, loneBand } = layout(graph.nodes, pairs, box.width / Math.max(box.height - top, 1) || 1.5);
     pairs.forEach((pair, i) => (pair.route = routes[i]));
+    showLegend(graph);
     relations.replaceChildren();
     const hint = relations.appendChild(document.createElement("div"));
     hint.className = "hint";
     hint.textContent = (graph.nodes.some((n) => n.box) ? S.umlPointHint : S.pointHint) + (inspectOn ? ` ${S.inspectHint}` : "");
-    // Lines under heads, heads under nodes: a head is never hidden by a line crossing it.
+    // Bands under lines, lines under heads, heads under nodes.
+    const bandLayer = element("g", {}, root);
+    drawBands(bands, loneBand, graph, bandLayer);
     scene = { graph, pairs, index, lineLayer: element("g", {}, root), headLayer: element("g", {}, root) };
     for (const node of graph.nodes) {
       const neighbours = new Set([node.id]);
@@ -951,42 +1178,60 @@
         if (edge.to === node.id) neighbours.add(edge.from);
       }
       const peer = focused && node.role === "module";
-      const color = peer ? "peer" : `layer-${Math.min(node.layer, colors - 1)}`;
+      const layerIdx = Math.min(node.layer, colors - 1);
+      const color = peer ? "peer" : `layer-${layerIdx}`;
+      const layers = node.lone ? [] : [node.layer];
       const open = (at) => clicked(() => vscode.postMessage(node.role === "folder" ? { type: "unfold", folder: node.folder }
         : node.role === "module" ? { type: "focus", module: node.id }
         : { type: "open", language: node.language, file: at?.file ?? node.file, line: at?.line ?? node.line }));
       if (node.box) {
         const box = drawClass(node, root, open);
         boxes.push(box);
-        nodeItems.push({ element: box, ids: neighbours });
-        box.addEventListener("mouseenter", () => { highlight(node.id, everything()); describe(node, graph); });
-        box.addEventListener("mouseleave", () => highlight(null, everything()));
+        nodeItems.push({ element: box, ids: neighbours, layers });
+        box.addEventListener("mouseenter", () => { hoveredId = node.id; updateHighlight(); describe(node, graph); });
+        box.addEventListener("mouseleave", () => { hoveredId = null; updateHighlight(); });
         box.addEventListener("click", () => open());
         box.addEventListener("dblclick", () => inspect(node));
         continue;
       }
+      const ring = node.entry ? element("path", { class: `entry-ring box-${layerIdx}` }, root) : null;
       const circle = element("path", { class: `node ${color}${node.cycle ? " cycle" : ""}${node.role === "folder" ? " folder" : ""}` }, root);
-      element("title", {}, circle).textContent = (node.kind ? `${node.id} (${node.kind})` : node.id) + (node.role === "folder" ? `\n${S.openFolder}` : "");
+      element("title", {}, circle).textContent = (node.kind ? `${node.id} (${node.kind})` : node.id) + (node.entry ? ` · ${S.entryLegend}` : "") + (node.role === "folder" ? `\n${S.openFolder}` : "");
       const label = element("text", peer ? { class: "peer" } : {}, root);
       label.textContent = node.label;
-      marks.push({ node, circle, label });
-      nodeItems.push({ element: circle, ids: neighbours }, { element: label, ids: neighbours });
-      circle.addEventListener("mouseenter", () => { highlight(node.id, everything()); describe(node, graph); });
-      circle.addEventListener("mouseleave", () => highlight(null, everything()));
+      marks.push({ node, circle, ring, label });
+      if (ring) nodeItems.push({ element: ring, ids: neighbours, layers });
+      nodeItems.push({ element: circle, ids: neighbours, layers }, { element: label, ids: neighbours, layers });
+      circle.addEventListener("mouseenter", () => { hoveredId = node.id; updateHighlight(); describe(node, graph); });
+      circle.addEventListener("mouseleave", () => { hoveredId = null; updateHighlight(); });
       circle.addEventListener("click", () => open());
       circle.addEventListener("dblclick", () => inspect(node));
     }
-    // Waypoints may take rows below or above the nodes; the view fits them too.
+    // Waypoints and bands define the bounds the initial view fits to.
     const points = [...graph.nodes, ...routes.flat()];
-    // Labels are centered under the nodes: half a column of margin on each side, half a row below. A class is its box.
-    const halfW = (n) => (n.box ? n.box.w / 2 + 30 : COLUMN / 2 + 20);
-    const above = (n) => (n.box ? n.box.h / 2 + 20 : 40);
+    const halfW = (n) => (n.box ? n.box.w / 2 + 30 : (isTD() ? COL_TD / 2 : COLUMN / 2) + 20);
+    const above = (n) => (n.box ? n.box.h / 2 + 24 : 44);
     const below = (n) => (n.box ? n.box.h / 2 + 20 : ROW / 2 + 40);
-    const left = Math.min(...points.map((n) => n.x - halfW(n))), right = Math.max(...points.map((n) => n.x + halfW(n)));
-    const upper = Math.min(...points.map((n) => n.y - above(n))), lower = Math.max(...points.map((n) => n.y + below(n)));
-    view.k = Math.min(box.width / (right - left), (box.height - top) / (lower - upper), 1.5);
+    let left = Math.min(...points.map((n) => n.x - halfW(n))), right = Math.max(...points.map((n) => n.x + halfW(n)));
+    let upper = Math.min(...points.map((n) => n.y - above(n))), lower = Math.max(...points.map((n) => n.y + below(n)));
+    for (const band of bands) {
+      if (isTD()) {
+        left = Math.min(left, band.crossStart - 16);
+        right = Math.max(right, band.crossEnd + 16);
+        upper = Math.min(upper, band.start - 16);
+        lower = Math.max(lower, band.end + 16);
+      } else {
+        left = Math.min(left, band.start - 16);
+        right = Math.max(right, band.end + 16);
+        upper = Math.min(upper, band.crossStart - 16);
+        lower = Math.max(lower, band.crossEnd + 16);
+      }
+    }
+    const availW = Math.max(box.width - 24, 100);
+    const availH = Math.max(box.height - top - 24, 100);
+    view.k = Math.min(availW / (right - left), availH / (lower - upper), 1.5);
     view.x = box.width / 2 - view.k * (left + right) / 2;
-    view.y = (box.height + top) / 2 - view.k * (upper + lower) / 2;
+    view.y = top + 12 + availH / 2 - view.k * (upper + lower) / 2;
     drawLinks();
   }
 
@@ -1010,13 +1255,20 @@
   });
 
   buttons.forEach((b) => b.addEventListener("click", () => vscode.postMessage({ type: "level", level: b.dataset.level })));
+  dirButtons.forEach((b) => b.addEventListener("click", () => vscode.postMessage({ type: "direction", direction: b.dataset.dir })));
   umlCheck.addEventListener("change", () => vscode.postMessage({ type: "uml", on: umlCheck.checked }));
   compactCheck.addEventListener("change", () => vscode.postMessage({ type: "compact", on: compactCheck.checked }));
   foldButton.addEventListener("click", () => vscode.postMessage({ type: "fold" }));
   window.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !expanded.size) return;
-    expanded.clear();
-    drawLinks();
+    if (event.key !== "Escape") return;
+    if (expanded.size) {
+      expanded.clear();
+      drawLinks();
+    } else if (levelRange !== null) {
+      levelRange = null;
+      updateLevelUI();
+      updateHighlight();
+    }
   });
   window.addEventListener("message", (event) => {
     if (event.data.type !== "graph") return;
@@ -1024,11 +1276,16 @@
     umlOn = event.data.uml === true;
     compactOn = event.data.compact !== false;
     inspectOn = event.data.inspect === true;
+    direction = event.data.direction === "left-right" ? "left-right" : "top-down";
     compactBox.title = S.compactHint;
     compactBox.lastChild.textContent = ` ${S.compact}`;
     foldButton.textContent = S.fold;
     foldButton.title = S.foldHint;
     buttons.forEach((b) => (b.textContent = b.dataset.level === "type" ? S.types : S.modules));
+    dirButtons.forEach((b) => {
+      b.textContent = b.dataset.dir === "left-right" ? S.leftRight : S.topDown;
+      b.title = b.dataset.dir === "left-right" ? S.leftRightHint : S.topDownHint;
+    });
     umlBox.title = S.umlHint;
     umlBox.lastChild.textContent = ` ${S.uml}`;
     draw(event.data.level, event.data.focus, event.data.graph, event.data.opened ?? 0);

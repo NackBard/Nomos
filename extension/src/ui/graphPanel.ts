@@ -5,7 +5,7 @@ import { inspectCommand } from "../core/bundle";
 import type { AnalysisRun } from "../core/model";
 import { focusDiagram, moduleOfUtility, withClasses } from "../core/uml";
 import { buildFocus, buildGraph, neighbourGroup } from "../core/views";
-import type { GraphLevel } from "../core/views";
+import type { GraphDirection, GraphLevel } from "../core/views";
 import { graphPage } from "./graphPage";
 import { graphStrings } from "./graphStrings";
 import { interfaceTranslator } from "./translate";
@@ -33,6 +33,11 @@ function inspector(): string | undefined {
   return inspectCommand(vscode.extensions.all.map((e) => ({ id: e.id, extensionPath: e.extensionPath, packageJSON: e.packageJSON as unknown })));
 }
 
+function graphDirection(): GraphDirection {
+  const value = vscode.workspace.getConfiguration("nomos").get<string>("graph.direction", "top-down");
+  return value === "left-right" ? "left-right" : "top-down";
+}
+
 function send(): void {
   if (!panel) return;
   // A hidden page has no size to fit the graph to, so it gets the data when it is shown.
@@ -45,12 +50,13 @@ function send(): void {
     level = "module";
   }
   const compact = memory?.get<boolean>(CompactKey, true) ?? true;
+  const direction = graphDirection();
   let graph = level === "type" && shown ? shown : buildGraph(runsOf(), compact ? { opened } : undefined, t);
   if (level === "type" && shown && uml && focus) {
     const classes = focusDiagram(runsOf(), focus.module, focus.peer);
     if (classes) graph = withClasses(shown, classes.diagram);
   }
-  void panel.webview.postMessage({ type: "graph", level, focus, graph, uml, compact, opened: opened.length, inspect: inspector() !== undefined, strings: graphStrings(t) });
+  void panel.webview.postMessage({ type: "graph", level, focus, graph, uml, compact, direction, opened: opened.length, inspect: inspector() !== undefined, strings: graphStrings(t) });
 }
 
 /** The module or pair the types level of the graph shows, if any. */
@@ -89,12 +95,15 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
   panel.onDidChangeViewState(() => {
     if (stale) send();
   });
-  panel.webview.onDidReceiveMessage(async (message: { type: string; level?: GraphLevel; module?: string; peer?: string; language?: string; file?: string; line?: number; on?: boolean; folder?: string; role?: string; id?: string }) => {
+  panel.webview.onDidReceiveMessage(async (message: { type: string; level?: GraphLevel; module?: string; peer?: string; language?: string; file?: string; line?: number; on?: boolean; folder?: string; role?: string; id?: string; direction?: GraphDirection }) => {
     if (message.type === "inspect" && message.id) {
       const command = inspector();
       const root = runs().find((r) => r.language === message.language)?.root;
       // A module's utility (D-066) is no entity of the facts: the module stands for it.
       if (command) await vscode.commands.executeCommand(command, { language: message.language, root, role: message.role, id: moduleOfUtility(message.id) });
+    } else if (message.type === "direction" && (message.direction === "top-down" || message.direction === "left-right")) {
+      await vscode.workspace.getConfiguration("nomos").update("graph.direction", message.direction, vscode.ConfigurationTarget.Global);
+      send();
     } else if (message.type === "compact") {
       await context.globalState.update(CompactKey, message.on === true);
       send();

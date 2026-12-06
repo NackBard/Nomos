@@ -403,6 +403,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       if (event.affectsConfiguration("nomos.diagnostics")) showDiagnostics();
       // The metrics above the code appear or go at once, without a new analysis.
       if (event.affectsConfiguration("nomos.codeLens")) lenses.refresh();
+      if (event.affectsConfiguration("nomos.graph.direction")) refreshGraph();
     }),
     vscode.workspace.onDidSaveTextDocument((document) => {
       const own = path.basename(document.uri.fsPath) === WorkspaceFileName || path.basename(path.dirname(document.uri.fsPath)) === ".nomos";

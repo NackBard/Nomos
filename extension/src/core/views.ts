@@ -107,9 +107,10 @@ export function lensesFor(facts: Facts, file: string): Lens[] {
   return [...lensesOf(facts.types, TypeMetrics, file), ...lensesOf(facts.functions, FunctionMetrics, file)].sort((a, b) => a.line - b.line);
 }
 
+export type GraphDirection = "top-down" | "left-right";
 export type NodeShape = "circle" | "triangle" | "diamond" | "square" | "rounded" | "hexagon" | "pentagon" | "dot";
 /** A type node drawn as a UML class carries the class (core/uml.ts). */
-export interface GraphNode { id: string; label: string; language: string; cycle: boolean; size: number; layer: number; role: "module" | "type" | "folder"; shape: NodeShape; kind?: string; file?: string; line?: number; uml?: UmlClass; folder?: string; members?: number }
+export interface GraphNode { id: string; label: string; language: string; cycle: boolean; size: number; layer: number; entry?: boolean; role: "module" | "type" | "folder"; shape: NodeShape; kind?: string; file?: string; line?: number; uml?: UmlClass; folder?: string; members?: number }
 /**
  * One edge per kind of dependency between two nodes. A pair names the two modules this edge opens, when it joins modules.
  * Via names the types behind a folded module at the far end of the edge, in order: what is called, used or inherited there, or who does it.
@@ -147,12 +148,12 @@ function cycleMembers(cycles: Cycle[] | undefined, level: GraphLevel): Set<strin
 }
 
 /**
- * Longest dependency path from each node: 0 depends on nothing shown, members of a cycle share a layer.
- * Tarjan's algorithm finishes a component after everything it depends on, so one pass is enough.
+ * Longest path from entry points to each node (D-070): 0 has no incoming links from outside its cycle, members of a cycle
+ * share a layer. Tarjan's algorithm on reversed edges finishes a component after everything that depends on it, so one pass is enough.
  */
 function dependencyLayers(ids: string[], edges: GraphEdge[]): Map<string, number> {
-  const targets = new Map<string, string[]>(ids.map((id) => [id, []]));
-  for (const edge of edges) targets.get(edge.from)?.push(edge.to);
+  const sources = new Map<string, string[]>(ids.map((id) => [id, []]));
+  for (const edge of edges) sources.get(edge.to)?.push(edge.from);
   const order = new Map<string, number>();
   const low = new Map<string, number>();
   const stack: string[] = [];
@@ -164,12 +165,12 @@ function dependencyLayers(ids: string[], edges: GraphEdge[]): Map<string, number
     low.set(id, order.get(id)!);
     stack.push(id);
     open.add(id);
-    for (const next of targets.get(id)!) {
-      if (!order.has(next)) {
-        visit(next);
-        low.set(id, Math.min(low.get(id)!, low.get(next)!));
-      } else if (open.has(next)) {
-        low.set(id, Math.min(low.get(id)!, order.get(next)!));
+    for (const prev of sources.get(id)!) {
+      if (!order.has(prev)) {
+        visit(prev);
+        low.set(id, Math.min(low.get(id)!, low.get(prev)!));
+      } else if (open.has(prev)) {
+        low.set(id, Math.min(low.get(id)!, order.get(prev)!));
       }
     }
     if (low.get(id) !== order.get(id)) return;
@@ -178,8 +179,8 @@ function dependencyLayers(ids: string[], edges: GraphEdge[]): Map<string, number
     let layer = 0;
     for (const member of members) {
       open.delete(member);
-      for (const next of targets.get(member)!) {
-        if (!inside.has(next)) layer = Math.max(layer, layers.get(next)! + 1);
+      for (const prev of sources.get(member)!) {
+        if (!inside.has(prev)) layer = Math.max(layer, layers.get(prev)! + 1);
       }
     }
     for (const member of members) layers.set(member, layer);
@@ -214,7 +215,12 @@ class EdgeSet {
 
 function withLayers(nodes: GraphNode[], edges: GraphEdge[]): Graph {
   const layers = dependencyLayers(nodes.map((n) => n.id), edges);
-  for (const node of nodes) node.layer = layers.get(node.id)!;
+  const incoming = new Set(edges.map((e) => e.to));
+  const outgoing = new Set(edges.map((e) => e.from));
+  for (const node of nodes) {
+    node.layer = layers.get(node.id)!;
+    if (!incoming.has(node.id) && outgoing.has(node.id)) node.entry = true;
+  }
   return { nodes, edges };
 }
 

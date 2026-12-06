@@ -198,13 +198,13 @@ test("the shape follows the kind of a type, and abstract classes stand apart", (
   assert.equal(shapeOf(undefined, undefined), "pentagon");
 });
 
-test("graph layers grow with dependency depth, and a cycle shares one layer", () => {
+test("graph layers grow from entry points to base, cycles share one layer, and entry nodes are marked", () => {
   const dependency = (from: string, to: string) => ({ from, to, kind: "call", phase: "runtime" });
   const module = (id: string) => ({ id, name: id, files: [], loc: 1, metrics: {}, paradigmEvidence: [] });
   const chain = {
     ...facts,
-    modules: ["Top", "Mid", "Loop1", "Loop2", "Base"].map(module),
-    types: ["Top", "Mid", "Loop1", "Loop2", "Base"].map((id) => ({ id: `${id}.T`, name: "T", module: id, metrics: {} })),
+    modules: ["Top", "Mid", "Loop1", "Loop2", "Base", "Lone"].map(module),
+    types: ["Top", "Mid", "Loop1", "Loop2", "Base", "Lone"].map((id) => ({ id: `${id}.T`, name: "T", module: id, metrics: {} })),
     functions: [],
     dependencies: [
       dependency("Top.T", "Mid.T"), dependency("Top.T", "Base.T"), dependency("Mid.T", "Loop1.T"),
@@ -213,7 +213,9 @@ test("graph layers grow with dependency depth, and a cycle shares one layer", ()
     cycles: [],
   } as Facts;
   const graph = buildGraph([{ language: "toy", root: ".", facts: chain, findings: [], partial: false }]);
-  assert.deepEqual(Object.fromEntries(graph.nodes.map((n) => [n.id, n.layer])), { Top: 3, Mid: 2, Loop1: 1, Loop2: 1, Base: 0 });
+  assert.deepEqual(Object.fromEntries(graph.nodes.map((n) => [n.id, n.layer])), { Top: 0, Mid: 1, Loop1: 2, Loop2: 2, Base: 3, Lone: 0 });
+  // Only a node with outgoing links and no incoming links is an entry point; standalone nodes are not.
+  assert.deepEqual(graph.nodes.filter((n) => n.entry).map((n) => n.id), ["Top"]);
 });
 
 test("the compact graph folds modules into folders within the limit, and opened folders show their modules", () => {

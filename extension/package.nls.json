@@ -17,5 +17,8 @@
   "config.diagnostics.information": "Blue underlines, listed in the Problems panel.",
   "config.diagnostics.level": "By the analyzer's level: yellow warnings, red errors, in the Problems panel.",
   "config.diagnostics.off": "Not in the editor, only in the Findings view.",
-  "config.practices": "Practices whose rules run in a folder without `nomos.json` (ids from **Nomos: Choose Practices**). `null` runs every practice. Metrics are shown either way. In a folder with `nomos.json`, its `practices` field decides."
+  "config.practices": "Practices whose rules run in a folder without `nomos.json` (ids from **Nomos: Choose Practices**). `null` runs every practice. Metrics are shown either way. In a folder with `nomos.json`, its `practices` field decides.",
+  "config.graph.direction": "Reading direction of the dependency graph, from entry points to base dependencies.",
+  "config.graph.direction.topDown": "Entry points at the top, dependencies downward.",
+  "config.graph.direction.leftRight": "Entry points on the left, dependencies to the right."
 }
