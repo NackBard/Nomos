@@ -50,10 +50,11 @@ export function scorePage(nonce: string, script: string, locale: Locale): string
   h2 { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
   .about, .note { color: var(--ink-2); font-size: 12px; margin: 0 0 8px; }
   .note { margin: 0 0 12px; }
-  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 0; padding: 4px 10px; cursor: pointer; font: inherit; }
-  select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); padding: 3px 6px; font: inherit; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 10px; margin-bottom: 12px; align-items: start; }
-  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 0; border-radius: 6px; padding: 5px 11px; cursor: pointer; font: inherit; transition: filter .12s ease; }
+  button:hover { filter: brightness(1.1); }
+  select { color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, var(--line)); border-radius: 6px; padding: 4px 8px; font: inherit; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-bottom: 14px; align-items: start; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
   .tile .label { color: var(--ink-2); font-size: 12px; }
   .tile .value { font-size: 28px; font-weight: 600; line-height: 1.2; }
   .tile .value small { font-size: 12px; font-weight: 400; color: var(--ink-2); }
@@ -68,7 +69,7 @@ export function scorePage(nonce: string, script: string, locale: Locale): string
   .part .row { display: flex; justify-content: space-between; gap: 8px; }
   .part .detail { color: var(--ink-2); font-size: 11px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
   .card.wide { grid-column: 1 / -1; }
   svg.chart { width: 100%; max-width: 640px; height: auto; display: block; margin: 0 auto; overflow: visible; }
   svg text { fill: var(--ink-2); font-size: 11px; }
@@ -102,22 +103,29 @@ export function scorePage(nonce: string, script: string, locale: Locale): string
   .problems { max-height: 540px; overflow: auto; }
   .chip { display: inline-block; width: 34px; height: 4px; border-radius: 2px; background: var(--grid); vertical-align: middle; margin-left: 6px; overflow: hidden; }
   .chip > i { display: block; height: 100%; }
-  .problem { display: grid; grid-template-columns: 70px 1fr; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .problem { display: grid; grid-template-columns: 72px 1fr; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .problem:last-child { border-bottom: 0; }
-  .problem .lost { font-variant-numeric: tabular-nums; text-align: right; }
-  .problem .lost .meter { margin-top: 3px; }
+  .problem .lost { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; color: var(--low); }
+  .problem .lost .meter { margin-top: 4px; }
+  .problem-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 2px; }
+  .problem-title { font-weight: 600; font-size: 13px; }
+  .problem-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  .pill-btn { padding: 2px 8px; font-size: 11px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-foreground) 9%, transparent); color: var(--ink); border: 1px solid var(--line); }
+  .pill-btn:hover { background: color-mix(in srgb, var(--vscode-foreground) 16%, transparent); filter: none; }
   .problem .what a, a.module { color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: none; }
   .problem .what a:hover, a.module:hover { text-decoration: underline; }
   .problem .detail, .problem .hint { color: var(--ink-2); font-size: 12px; }
-  .problem .hint { font-style: italic; }
-  .problem .graph-link { margin-left: 8px; font-size: 12px; }
-  .problem-locs { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 2px; }
-  .problem-loc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12px; }
-  .problem-loc .loc-label { word-break: break-word; }
-  .problem-loc .loc-meta { color: var(--ink-2); font-variant-numeric: tabular-nums; font-size: 11px; }
-  .problem-loc .loc-file { color: var(--ink-2); font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; }
-  .problem-more { background: transparent; color: var(--vscode-textLink-foreground); padding: 2px 0; font-size: 11px; text-align: left; }
-  .problem-more:hover { text-decoration: underline; }
+  .problem .hint { font-style: italic; margin-top: 2px; }
+  .problem-locs { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; gap: 4px; }
+  .problem-loc { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent); }
+  .problem-loc.clickable { cursor: pointer; transition: background .12s ease; }
+  .problem-loc.clickable:hover { background: var(--vscode-list-hoverBackground); }
+  .problem-loc.clickable .loc-label { color: var(--vscode-textLink-foreground); }
+  .problem-loc .loc-label { word-break: break-word; font-weight: 500; }
+  .problem-loc .loc-meta { color: var(--ink-2); font-variant-numeric: tabular-nums; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent); }
+  .problem-loc .loc-file { margin-left: auto; color: var(--ink-2); font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; }
+  .problem-more { background: transparent; color: var(--vscode-textLink-foreground); padding: 3px 0; font-size: 11px; text-align: left; }
+  .problem-more:hover { text-decoration: underline; filter: none; }
   .empty { color: var(--ink-2); padding: 8px 0; }
   .links { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .links ul { list-style: none; padding: 0; margin: 4px 0 0; }

@@ -115,7 +115,7 @@ export function activate(context: vscode.ExtensionContext): void {
     created.onDidChangeViewState(() => {
       if (stale) send();
     });
-    created.webview.onDidReceiveMessage(async (message: { type: string; id?: string; index?: number; file?: string; line?: number; module?: string }) => {
+    created.webview.onDidReceiveMessage(async (message: { type: string; id?: string; index?: number; file?: string; line?: number; endLine?: number; module?: string }) => {
       if (message.type === "ready") send();
       else if (message.type === "system") {
         shown = { view: "system" };
@@ -136,9 +136,15 @@ export function activate(context: vscode.ExtensionContext): void {
         }
       } else if (message.type === "open" && message.file && runs[runIndex]) {
         const uri = vscode.Uri.file(path.join(runs[runIndex].root, message.file));
-        const line = Math.max((message.line ?? 1) - 1, 0);
         const column = created.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Beside : vscode.ViewColumn.One;
-        await vscode.window.showTextDocument(uri, { selection: new vscode.Range(line, 0, line, 0), viewColumn: column, preview: true });
+        const doc = await vscode.workspace.openTextDocument(uri);
+        const startLine = Math.min(Math.max((message.line ?? 1) - 1, 0), Math.max(doc.lineCount - 1, 0));
+        const endLine = message.endLine && message.endLine >= (message.line ?? 1)
+          ? Math.min(message.endLine - 1, Math.max(doc.lineCount - 1, 0))
+          : startLine;
+        const range = new vscode.Range(startLine, 0, endLine, doc.lineAt(endLine).text.length);
+        const editor = await vscode.window.showTextDocument(doc, { selection: range, viewColumn: column, preview: true });
+        editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
       }
     });
     panel = created;

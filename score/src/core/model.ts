@@ -2,7 +2,7 @@
 // (contracts/facts.schema.json, extension/src/core/model.ts). Nothing here names a programming language.
 
 export type Metrics = Record<string, number | null | undefined>;
-export interface Place { file: string; startLine: number }
+export interface Place { file: string; startLine: number; endLine?: number }
 export interface Entity { id: string; name: string; module: string; kind?: string; isAbstract?: boolean; type?: string; location?: Place; metrics: Metrics }
 export interface Module { id: string; name: string; files: string[]; loc: number; metrics: Metrics }
 export interface Dependency { from: string; to: string; kind: string; phase?: string; external?: boolean; count?: number }
@@ -28,6 +28,7 @@ export interface Finding {
   message: string;
   file: string;
   startLine: number;
+  endLine?: number;
   module: string;
   entity?: string;
 }

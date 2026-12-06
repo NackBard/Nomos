@@ -3,7 +3,7 @@ import type { GraphStrings } from "./graphStrings";
 import type { Locale } from "../core/l10n";
 
 // Medium tones that read on light and dark themes. Red stays for cycles; the last color covers all deeper layers.
-const LAYER_COLORS = ["#2f9e8f", "#3f8fdc", "#7a6fe0", "#c060c8", "#e0a020", "#8a9a2c", "#c07a50", "#8a94a6"];
+const LAYER_COLORS = ["#2bb39a", "#3b8eea", "#8175e8", "#c768d0", "#e6a23c", "#85b83b", "#d97c4a", "#7c8b9e"];
 // One color per kind of dependency in the facts contract.
 const EDGE_COLORS: Record<string, string> = { inheritance: "#e0559a", call: "#e0a020", "type-ref": "#3f9fe0", import: "#38b070" };
 // Relations of the class diagram (spec/structure.md): the line and its ends say the kind, the color follows the graph's.
@@ -21,12 +21,20 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
 <title>Nomos graph</title>
 <style nonce="${nonce}">
   html, body { height: 100%; margin: 0; overflow: hidden; color: var(--vscode-foreground); background: var(--vscode-editor-background); font: 12px var(--vscode-font-family); }
-  #bar { position: fixed; top: 0; left: 0; right: 0; padding: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--vscode-editor-background); }
-  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 0; padding: 4px 10px; cursor: pointer; }
+  #bar { position: fixed; top: 0; left: 0; right: 0; z-index: 5; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center;
+    background: color-mix(in srgb, var(--vscode-editor-background) 88%, transparent); backdrop-filter: blur(8px);
+    border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent); }
+  button { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid transparent; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; transition: background .12s ease, border-color .12s ease; }
+  button:hover:not(:disabled) { filter: brightness(1.08); }
   button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
-  button:disabled { opacity: .5; cursor: default; }
-  #graph { width: 100%; height: 100%; display: block; cursor: grab; }
-  .edge { fill: none; stroke: var(--vscode-foreground); stroke-opacity: .7; stroke-width: 1.25; pointer-events: none; vector-effect: non-scaling-stroke; }
+  button:disabled { opacity: .45; cursor: default; }
+  #search { color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, color-mix(in srgb, var(--vscode-foreground) 16%, transparent)); border-radius: 6px; padding: 4px 8px; font: inherit; width: 150px; outline: none; }
+  #search:focus { border-color: var(--vscode-focusBorder); }
+  #info { color: var(--vscode-descriptionForeground); font-size: 11px; }
+  #graph { width: 100%; height: 100%; display: block; cursor: grab;
+    background-image: radial-gradient(color-mix(in srgb, var(--vscode-foreground) 10%, transparent) 1px, transparent 1px);
+    background-size: 20px 20px; }
+  .edge { fill: none; stroke: var(--vscode-foreground); stroke-opacity: .72; stroke-width: 1.4; pointer-events: none; vector-effect: non-scaling-stroke; transition: opacity .15s ease; }
   /* The kind of a link reads from its line, not from color alone: thick for inheritance, dashed for type use, dotted for imports. */
   .edge.kind-inheritance { stroke-width: 2.25; stroke-opacity: .9; }
   .edge.kind-type-ref { stroke-dasharray: 5 3; }
@@ -37,13 +45,13 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .off { display: none; }
   .hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; vector-effect: non-scaling-stroke; }
   .hit.open { cursor: pointer; }
-  .node { cursor: pointer; stroke: var(--vscode-editor-background); }
+  .node { cursor: pointer; stroke: var(--vscode-editor-background); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .24)); transition: opacity .15s ease; }
   .node.cycle { stroke: var(--vscode-errorForeground); }
   .node.selected { stroke: var(--vscode-focusBorder, var(--vscode-foreground)); }
   .node.peer { fill: var(--vscode-descriptionForeground); }
-  .entry-ring { fill: none; stroke-opacity: .75; pointer-events: none; vector-effect: non-scaling-stroke; }
+  .entry-ring { fill: none; stroke-opacity: .8; pointer-events: none; vector-effect: non-scaling-stroke; transition: opacity .15s ease; }
   text.peer { font-weight: 600; }
-  text { fill: var(--vscode-foreground); text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 3px; }
+  text { fill: var(--vscode-foreground); text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 3.5px; stroke-linejoin: round; transition: opacity .15s ease; }
   .dim { opacity: .12; }
   /* Edges skipping more than one level stay quiet until a connected node or level is focused (D-070). */
   .skip { opacity: .22; }
@@ -75,8 +83,9 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   #legend button.link svg { width: 30px; height: 12px; fill: none; }
   .dir-group { display: inline-flex; gap: 2px; }
   /* Bottom right: the left columns hold what everything depends on and are the fullest. */
-  #relations { position: fixed; right: 8px; bottom: 8px; max-width: min(460px, 60vw); max-height: 45vh; overflow: auto; padding: 6px 10px; line-height: 1.5;
-    background: var(--vscode-editor-background); border: 1px solid var(--vscode-descriptionForeground); border-radius: 3px; }
+  #relations { position: fixed; right: 12px; bottom: 12px; max-width: min(460px, 60vw); max-height: 45vh; overflow: auto; padding: 10px 14px; line-height: 1.55;
+    background: color-mix(in srgb, var(--vscode-editor-background) 92%, transparent); backdrop-filter: blur(8px);
+    border: 1px solid color-mix(in srgb, var(--vscode-foreground) 16%, transparent); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
   #relations:empty { display: none; }
   #relations b { display: block; }
   #relations .verb { color: var(--vscode-descriptionForeground); }
@@ -94,7 +103,7 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .node.folder:not(.cycle) { stroke: var(--vscode-foreground); }
   [hidden] { display: none !important; }
   /* A UML class: a box in the background color, the header tinted with the color of its depth. */
-  .class { cursor: pointer; }
+  .class { cursor: pointer; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .2)); transition: opacity .15s ease; }
   .class .box { fill: var(--vscode-editor-background); stroke-width: 1.5; }
   .class.cycle .box { stroke: var(--vscode-errorForeground); stroke-width: 3; }
   .class .band { fill-opacity: .28; stroke: none; }
@@ -119,7 +128,7 @@ ${Object.entries(UML_COLORS).map(([kind, color]) => `  .kind-${kind} { stroke: $
 </style>
 </head>
 <body>
-<div id="bar"><button data-level="module">${escape(strings.modules)}</button><button data-level="type">${escape(strings.types)}</button><span class="dir-group"><button data-dir="top-down" title="${escape(strings.topDownHint)}">${escape(strings.topDown)}</button><button data-dir="left-right" title="${escape(strings.leftRightHint)}">${escape(strings.leftRight)}</button></span><label id="umlToggle" title="${escape(strings.umlHint)}" hidden><input type="checkbox" id="uml"><span> ${escape(strings.uml)}</span></label><label id="compactToggle" title="${escape(strings.compactHint)}"><input type="checkbox" id="compact" checked><span> ${escape(strings.compact)}</span></label><button id="fold" title="${escape(strings.foldHint)}" hidden>${escape(strings.fold)}</button><span id="info"></span><div id="legend" data-colors="${LAYER_COLORS.length}"></div></div>
+<div id="bar"><button data-level="module">${escape(strings.modules)}</button><button data-level="type">${escape(strings.types)}</button><span class="dir-group"><button data-dir="top-down" title="${escape(strings.topDownHint)}">${escape(strings.topDown)}</button><button data-dir="left-right" title="${escape(strings.leftRightHint)}">${escape(strings.leftRight)}</button></span><input id="search" type="search" placeholder="${escape(strings.searchPlaceholder)}" autocomplete="off"><label id="umlToggle" title="${escape(strings.umlHint)}" hidden><input type="checkbox" id="uml"><span> ${escape(strings.uml)}</span></label><label id="compactToggle" title="${escape(strings.compactHint)}"><input type="checkbox" id="compact" checked><span> ${escape(strings.compact)}</span></label><button id="fold" title="${escape(strings.foldHint)}" hidden>${escape(strings.fold)}</button><span id="info"></span><div id="legend" data-colors="${LAYER_COLORS.length}"></div></div>
 <svg id="graph"></svg>
 <div id="relations"></div>
 <script nonce="${nonce}" src="${script}"></script>

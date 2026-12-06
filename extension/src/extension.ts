@@ -10,7 +10,7 @@ import type { RunDelta } from "./core/cache";
 import { analyzerCacheDir, mergeRuns, planAffected, runKey } from "./core/incremental";
 import type { AffectedAnalyzer, IncrementalCandidate } from "./core/incremental";
 import type { AnalysisRun, AnalyzerConfig, Finding, Workspace } from "./core/model";
-import { RulesFileName, localizeFinding, readRules } from "./core/l10n";
+import { RulesFileName, localeOf, localizeFinding, readRules } from "./core/l10n";
 import type { Translate } from "./core/l10n";
 import { PracticesFileName, choiceToStore, describePractices, practiceText, readPractices, unchosenPractices } from "./core/practices";
 import { WorkspaceFileName, analyze, readWorkspace, writePractices } from "./core/runner";
@@ -22,7 +22,8 @@ import type { DiagramTarget } from "./ui/exportDiagram";
 import { openGraphWindow, refreshGraph, revealModuleInGraph, showGraph } from "./ui/graphPanel";
 import { showSettingsMenu } from "./ui/settingsMenu";
 import { interfaceTranslator } from "./ui/translate";
-import { CurrentFileTree, FindingsTree, ParadigmsTree, locationOf } from "./ui/trees";
+import { SidebarViewProvider } from "./ui/sidebarView";
+import { ParadigmsTree, locationOf } from "./ui/trees";
 import type { ModuleRef, TreeTexts } from "./ui/trees";
 
 /** Language packs the person declined to be asked about again, kept in globalState (D-062). */
@@ -132,12 +133,17 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   const diagnostics = vscode.languages.createDiagnosticCollection("nomos");
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
   status.command = "nomos.analyze";
-  const currentFile = new CurrentFileTree();
-  const findings = new FindingsTree();
   const paradigms = new ParadigmsTree();
   let groupBy: FindingsGroupBy = "module";
   let findingsFilter: FindingsFilter = {};
   const lenses = new MetricLens(() => runs);
+  const sidebar = new SidebarViewProvider(context.extensionUri, localeOf(vscode.env.language), {
+    onAnalyze: () => { void vscode.commands.executeCommand("nomos.analyze"); },
+    onAnalyzeChanged: () => { void vscode.commands.executeCommand("nomos.analyzeChanged"); },
+    onShowGraph: () => { void vscode.commands.executeCommand("nomos.showGraph"); },
+    onRevealInGraph: (target) => { void vscode.commands.executeCommand("nomos.revealInGraph", target); },
+    onOpenScore: (target) => { void vscode.commands.executeCommand("nomos.openModuleScore", target); },
+  });
   const bundleFolder = context.asAbsolutePath(BundleFolderName);
   const storage = context.globalStorageUri.fsPath;
   const runtimes = new Map<string, Promise<string>>();
@@ -310,21 +316,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     const active = vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor.document.uri.fsPath : undefined;
     const hasFileModule = Boolean(active && fileContext(runs, (root) => path.relative(root, active))?.module);
     void vscode.commands.executeCommand("setContext", "nomos.hasFileModule", hasFileModule);
-    currentFile.update(runs, active, texts, scoreCmd);
+    sidebar.update(runs, active, lastDeltas, stale, scoreCmd !== undefined, t);
   }
 
   function refreshFindingsView(): void {
-    findings.update(runs, texts, groupBy, findingsFilter);
-    const groupLabel: Record<FindingsGroupBy, string> = {
-      module: t("by module"),
-      file: t("by file"),
-      category: t("by category"),
-      rule: t("by rule"),
-    };
-    const parts: string[] = [];
-    if (groupBy !== "module") parts.push(groupLabel[groupBy]);
-    if (findingsFilter.levels?.length || findingsFilter.confidences?.length) parts.push(t("filtered"));
-    findingsView.description = parts.join(" · ") || undefined;
+    refreshCurrentFile();
   }
 
   function snapshotGlobs(): Record<string, string[]> {
@@ -627,6 +623,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     } else if (runs.length) {
       stale = true;
       updateStatus();
+      refreshCurrentFile();
     }
   }
 
@@ -659,8 +656,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   }
 
   // Opening the side bar starts nothing: the analysis and the graph run only from their buttons (D-042).
-  const currentFileView = vscode.window.createTreeView("nomos.currentFile", { treeDataProvider: currentFile });
-  const findingsView = vscode.window.createTreeView("nomos.findings", { treeDataProvider: findings });
+  const sidebarRegistration = vscode.window.registerWebviewViewProvider("nomos.sidebar", sidebar, { webviewOptions: { retainContextWhenHidden: true } });
   refreshCurrentFile();
 
   async function chooseGrouping(): Promise<void> {
@@ -709,7 +705,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   }
 
   context.subscriptions.push(
-    output, analyzedEvent, diagnostics, status, currentFileView, findingsView,
+    output, analyzedEvent, diagnostics, status, sidebarRegistration,
     { dispose: () => { if (saveTimer) clearTimeout(saveTimer); } },
     vscode.window.registerTreeDataProvider("nomos.paradigms", paradigms),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, lenses),

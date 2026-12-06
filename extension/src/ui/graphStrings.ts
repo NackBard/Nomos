@@ -53,6 +53,7 @@ export function graphStrings(t: Translate) {
     closeBundle: t.template("Click to bundle these links again"),
     inspectHint: t.template("Double-click a module or a type to open its scores."),
     trunk: t.template("{0}: {1} {1|line|lines|lines} joined"),
+    searchPlaceholder: t.template("Find node…"),
   };
 }
 

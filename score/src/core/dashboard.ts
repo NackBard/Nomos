@@ -14,7 +14,7 @@ export interface ModuleRow {
 
 export interface UnitPoint { id: string; name: string; module: string; blastRadius: number; fanOut: number; cls: VisibilityClass; file?: string; line?: number }
 export interface Hub extends UnitPoint { share: number; inCycle: boolean }
-export interface ProblemLocation { label: string; detail?: string; file?: string; line?: number }
+export interface ProblemLocation { label: string; detail?: string; file?: string; line?: number; endLine?: number }
 export interface Problem extends Loss { name: string; locations: ProblemLocation[] }
 export interface Bucket { from: number; to: number; count: number }
 
@@ -132,13 +132,20 @@ function problemLocations(a: Analysis, loss: Loss): ProblemLocation[] {
       line: t.location?.startLine,
     }));
   };
+  const entityPlaces = new Map<string, { file?: string; line?: number; endLine?: number }>();
+  for (const t of facts.types) if (t.location?.file) entityPlaces.set(t.id, { file: t.location.file, line: t.location.startLine, endLine: t.location.endLine });
+  for (const f of facts.functions) if (f.location?.file) entityPlaces.set(f.id, { file: f.location.file, line: f.location.startLine, endLine: f.location.endLine });
   const moduleUnits = () => a.units.filter((u) => g.modules[u.index] === moduleId);
-  const unitLoc = (u: (typeof a.units)[number], detail?: string): ProblemLocation => ({
-    label: g.names[u.index],
-    detail,
-    file: g.files[u.index],
-    line: g.lines[u.index],
-  });
+  const unitLoc = (u: (typeof a.units)[number], detail?: string): ProblemLocation => {
+    const place = entityPlaces.get(g.ids[u.index]);
+    return {
+      label: g.names[u.index],
+      detail,
+      file: g.files[u.index] ?? place?.file,
+      line: g.lines[u.index] ?? place?.line,
+      ...(place?.endLine !== undefined ? { endLine: place.endLine } : {}),
+    };
+  };
 
   switch (loss.component as ComponentKey) {
     case "designFindings":
@@ -154,6 +161,7 @@ function problemLocations(a: Analysis, loss: Loss): ProblemLocation[] {
         detail: f.severity,
         file: f.file,
         line: f.startLine,
+        ...(f.endLine !== undefined ? { endLine: f.endLine } : {}),
       }));
     }
     case "complexity": {
@@ -167,6 +175,7 @@ function problemLocations(a: Analysis, loss: Loss): ProblemLocation[] {
         detail: `CC ${round1(v)}`,
         file: f.location?.file,
         line: f.location?.startLine,
+        ...(f.location?.endLine !== undefined ? { endLine: f.location.endLine } : {}),
       }));
     }
     case "maintainabilityIndex": {
@@ -180,6 +189,7 @@ function problemLocations(a: Analysis, loss: Loss): ProblemLocation[] {
         detail: `MI ${round1(v)}`,
         file: f.location?.file,
         line: f.location?.startLine,
+        ...(f.location?.endLine !== undefined ? { endLine: f.location.endLine } : {}),
       }));
     }
     case "coupling": return metricTypes("cbo", "CBO", 0);

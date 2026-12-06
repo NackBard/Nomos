@@ -132,12 +132,9 @@
     "views": {
       "nomos": [
         {
-          "id": "nomos.currentFile",
-          "name": "%view.currentFile%"
-        },
-        {
-          "id": "nomos.findings",
-          "name": "%view.findings%"
+          "type": "webview",
+          "id": "nomos.sidebar",
+          "name": "%view.sidebar%"
         },
         {
           "id": "nomos.paradigms",
@@ -146,48 +143,26 @@
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "nomos.currentFile",
-        "contents": "%welcome.findings%",
-        "when": "!nomos.analyzed"
-      },
-      {
-        "view": "nomos.findings",
-        "contents": "%welcome.findings%",
-        "when": "!nomos.analyzed"
-      }
-    ],
     "menus": {
       "view/title": [
         {
           "command": "nomos.analyze",
-          "when": "view == nomos.currentFile || view == nomos.findings",
+          "when": "view == nomos.sidebar",
           "group": "navigation"
         },
         {
           "command": "nomos.showGraph",
-          "when": "view == nomos.currentFile || view == nomos.findings",
-          "group": "navigation"
-        },
-        {
-          "command": "nomos.groupFindings",
-          "when": "view == nomos.findings",
-          "group": "navigation"
-        },
-        {
-          "command": "nomos.filterFindings",
-          "when": "view == nomos.findings",
+          "when": "view == nomos.sidebar",
           "group": "navigation"
         },
         {
           "command": "nomos.choosePractices",
-          "when": "view == nomos.findings",
+          "when": "view == nomos.sidebar",
           "group": "navigation"
         },
         {
           "command": "nomos.settings",
-          "when": "view == nomos.currentFile || view == nomos.findings",
+          "when": "view == nomos.sidebar",
           "group": "navigation"
         }
       ],

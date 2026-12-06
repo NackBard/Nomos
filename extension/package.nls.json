@@ -1,5 +1,5 @@
 {
-  "description": "Statistics and observations about code from Nomos analyzers. Findings are heuristics, not verdicts.",
+  "description": "Code metrics, interactive dependency graphs, class diagrams, and heuristic insights for your workspace — clear facts without verdicts.",
   "untrustedWorkspaces": "Nomos runs the analyzer commands of nomos.json and programs found through workspace settings; it works only in a trusted folder.",
   "command.analyze": "Analyze Workspace",
   "command.analyzeChanged": "Analyze Changed Languages",
@@ -12,9 +12,7 @@
   "command.filterFindings": "Filter Findings…",
   "command.revealInGraph": "Show on Graph",
   "command.openModuleScore": "Open in Score",
-  "view.currentFile": "Current File",
-  "view.findings": "All Findings",
-  "welcome.findings": "Nomos runs nothing until you ask. The analysis reads the code of this workspace and shows metrics, the dependency graph and findings.\n[Analyze Workspace](command:nomos.analyze)",
+  "view.sidebar": "Inspector",
   "view.paradigms": "Paradigms and Skipped Rules",
   "config.analyzeOnSave": "Run the analyzers after a file is saved.",
   "config.codeLens": "Show metrics of functions and types above their declarations.",

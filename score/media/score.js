@@ -74,7 +74,7 @@
     return c;
   }
   const openModule = (id) => vscode.postMessage({ type: "module", id });
-  const openCode = (file, line) => file && vscode.postMessage({ type: "open", file, line: line || 1 });
+  const openCode = (file, line, endLine) => file && vscode.postMessage({ type: "open", file, line: line || 1, endLine });
 
   // ---- color --------------------------------------------------------------------------------------------------------
 
@@ -349,14 +349,22 @@
       bar.style.width = `${(p.lost / top) * 100}%`;
       bar.style.background = token("--low");
       const what = el("div", { class: "what" }, row);
-      if (withModule) {
-        const a = el("a", { class: "module", title: S.tips.openModule }, what, p.name);
-        a.addEventListener("click", () => openModule(p.module));
-        what.append(" · ");
+      const head = el("div", { class: "problem-head" }, what);
+      const firstLoc = p.locations?.find((l) => l.file);
+      const titleText = `${S.components[p.component].name} ${number.format(p.value)} (${S.scores[p.score].name})`;
+      if (firstLoc) {
+        const mainLink = el("a", { class: "problem-title", title: `${firstLoc.file}${firstLoc.line ? `:${firstLoc.line}` : ""}\n${S.tips.openCode}` }, head, titleText);
+        mainLink.addEventListener("click", () => openCode(firstLoc.file, firstLoc.line, firstLoc.endLine));
+      } else {
+        el("span", { class: "problem-title" }, head, titleText);
       }
-      what.append(`${S.components[p.component].name} ${number.format(p.value)} (${S.scores[p.score].name})`);
+      const actions = el("span", { class: "problem-actions" }, head);
+      if (withModule) {
+        const a = el("button", { class: "pill-btn", type: "button", title: S.tips.openModule }, actions, p.name);
+        a.addEventListener("click", () => openModule(p.module));
+      }
       if (StructuralComponents.has(p.component)) {
-        const g = el("a", { class: "graph-link", title: S.tips.revealInGraph }, what, S.onGraph);
+        const g = el("button", { class: "pill-btn", type: "button", title: S.tips.revealInGraph }, actions, S.onGraph);
         g.addEventListener("click", () => revealInGraph(p.module));
       }
       el("div", { class: "detail" }, what, componentDetail(p.component, p.inputs));
@@ -368,16 +376,14 @@
           ul.textContent = "";
           const shown = expanded ? p.locations : p.locations.slice(0, TopProblemLocations);
           for (const loc of shown) {
-            const li = el("li", { class: "problem-loc" }, ul);
+            const li = el("li", { class: loc.file ? "problem-loc clickable" : "problem-loc" }, ul);
             if (loc.file) {
-              const tipText = `${loc.file}${loc.line ? `:${loc.line}` : ""}\n${S.tips.openCode}`;
-              const link = el("a", { class: "loc-label", title: tipText }, li, loc.label);
-              link.addEventListener("click", () => openCode(loc.file, loc.line));
-            } else {
-              el("span", { class: "loc-label" }, li, loc.label);
+              li.title = `${loc.file}${loc.line ? `:${loc.line}` : ""}\n${S.tips.openCode}`;
+              li.addEventListener("click", () => openCode(loc.file, loc.line, loc.endLine));
             }
+            el("span", { class: "loc-label" }, li, loc.label);
             if (loc.detail) el("span", { class: "loc-meta" }, li, loc.detail);
-            if (loc.file) el("span", { class: "loc-file", title: loc.file }, li, shortPath(loc.file, loc.line));
+            if (loc.file) el("span", { class: "loc-file" }, li, shortPath(loc.file, loc.line));
           }
         };
         renderLocs();

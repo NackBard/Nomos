@@ -1,5 +1,5 @@
 {
-  "description": "Three agents over the Nomos analysis: paradigms and practices review, function speed optimization, and architecture/dependencies. Includes the Nomos MCP server.",
+  "description": "AI assistants for code review, performance optimization, and architecture refactoring powered by Nomos metrics — plus a built-in MCP server.",
   "untrustedWorkspaces": "Nomos Agents run git in the folder and send its code to a language model; they work only in a trusted folder.",
   "participant.review": "Reviews code for agreement with its paradigms and with practices and approaches",
   "participant.performance": "Estimates the speed of functions and proposes optimizations",

@@ -10,7 +10,9 @@
   const buttons = [...document.querySelectorAll("button[data-level]")];
   const dirButtons = [...document.querySelectorAll("button[data-dir]")];
   const relations = document.getElementById("relations");
+  const searchInput = document.getElementById("search");
   let view = { x: 0, y: 0, k: 1 };
+  let searchQuery = "";
   let root;
   let marks = [];
   let links = [];
@@ -868,6 +870,17 @@
       }
       return;
     }
+    if (searchQuery && scene) {
+      const q = searchQuery.toLowerCase();
+      const matched = new Set(scene.graph.nodes.filter((n) => n.name.toLowerCase().includes(q) || n.id.toLowerCase().includes(q)).map((n) => n.id));
+      for (const item of items) {
+        let near = false;
+        for (const id of matched) if (item.ids.has(id)) { near = true; break; }
+        item.element.classList.toggle("dim", !near);
+        item.element.classList.toggle("near", near);
+      }
+      return;
+    }
     if (levelRange !== null) {
       for (const item of items) {
         const near = item.layers ? item.layers.some((l) => inLevelRange(l)) : false;
@@ -1316,7 +1329,34 @@
     });
     umlBox.title = S.umlHint;
     umlBox.lastChild.textContent = ` ${S.uml}`;
+    if (searchInput && S.searchPlaceholder) searchInput.placeholder = S.searchPlaceholder;
     draw(event.data.level, event.data.focus, event.data.graph, event.data.opened ?? 0, event.data.reveal);
   });
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      searchQuery = searchInput.value.trim();
+      updateHighlight();
+    });
+    searchInput.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        searchInput.value = "";
+        searchQuery = "";
+        searchInput.blur();
+        updateHighlight();
+      } else if (event.key === "Enter" && searchQuery && scene) {
+        const q = searchQuery.toLowerCase();
+        const found = scene.graph.nodes.find((n) => n.name.toLowerCase().includes(q) || n.id.toLowerCase().includes(q));
+        if (found) {
+          selectedId = found.id;
+          updateHighlight();
+          describe(found, scene.graph);
+          const rect = svg.getBoundingClientRect();
+          view.x = rect.width / 2 - found.x * view.k;
+          view.y = rect.height / 2 - found.y * view.k;
+          apply();
+        }
+      }
+    });
+  }
   vscode.postMessage({ type: "level", level: "module" });
 })();
