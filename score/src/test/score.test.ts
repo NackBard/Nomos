@@ -117,6 +117,17 @@ test("dashboards: the system, a module and a double-clicked unit", () => {
   assert.deepEqual(m.outgoing, [{ module: "a", name: "a", count: 2 }]);
   assert.deepEqual(m.categories, [{ category: "Design", count: 1, penalty: 3 }]);
   assert.equal(moduleView(a, "missing"), undefined);
+  // Each problem names the concrete code locations behind the loss, sorted most costly first.
+  const findProblem = (list: typeof view.problems, module: string, component: string) => list.find((p) => p.module === module && p.component === component)!;
+  assert.deepEqual(findProblem(m.problems, "b", "designFindings").locations, [{ label: "R1: m", detail: "major", file: "b.src", line: 1 }]);
+  assert.deepEqual(findProblem(m.problems, "b", "complexity").locations, [{ label: "f", detail: "CC 15", file: "b.src", line: 3 }]);
+  assert.deepEqual(findProblem(m.problems, "b", "maintainabilityIndex").locations, [{ label: "f", detail: "MI 40", file: "b.src", line: 3 }]);
+  assert.deepEqual(findProblem(m.problems, "b", "typeSize").locations, [{ label: "C", detail: "WMC 40", file: undefined, line: undefined }]);
+  assert.deepEqual(findProblem(view.problems, "a", "containment").locations, [
+    { label: "A", detail: "BR 3", file: undefined, line: undefined },
+    { label: "B", detail: "BR 2", file: undefined, line: undefined },
+  ]);
+  assert.deepEqual(findProblem(view.problems, "a", "cohesion").locations, [{ label: "B", detail: "LCOM4 2", file: undefined, line: undefined }]);
   // Deterministic: the same input gives the same JSON.
   assert.equal(JSON.stringify(systemView(analyse(run))), JSON.stringify(view));
 });

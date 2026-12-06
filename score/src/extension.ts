@@ -102,7 +102,7 @@ export function activate(context: vscode.ExtensionContext): void {
     created.onDidChangeViewState(() => {
       if (stale) send();
     });
-    created.webview.onDidReceiveMessage(async (message: { type: string; id?: string; index?: number; file?: string; line?: number }) => {
+    created.webview.onDidReceiveMessage(async (message: { type: string; id?: string; index?: number; file?: string; line?: number; module?: string }) => {
       if (message.type === "ready") send();
       else if (message.type === "system") {
         shown = { view: "system" };
@@ -114,6 +114,13 @@ export function activate(context: vscode.ExtensionContext): void {
         runIndex = Math.max(0, Math.min(runs.length - 1, message.index));
         shown = { view: "system" };
         send();
+      } else if (message.type === "revealInGraph" && message.module && runs[runIndex]) {
+        const commands = await vscode.commands.getCommands(true);
+        if (commands.includes("nomos.revealInGraph")) {
+          await vscode.commands.executeCommand("nomos.revealInGraph", { language: runs[runIndex].language, module: message.module });
+        } else {
+          await vscode.commands.executeCommand("nomos.showGraph");
+        }
       } else if (message.type === "open" && message.file && runs[runIndex]) {
         const uri = vscode.Uri.file(path.join(runs[runIndex].root, message.file));
         const line = Math.max((message.line ?? 1) - 1, 0);

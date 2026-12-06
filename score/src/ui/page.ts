@@ -107,6 +107,14 @@ export function scorePage(nonce: string, script: string, locale: Locale): string
   .problem .what a:hover, a.module:hover { text-decoration: underline; }
   .problem .detail, .problem .hint { color: var(--ink-2); font-size: 12px; }
   .problem .hint { font-style: italic; }
+  .problem .graph-link { margin-left: 8px; font-size: 12px; }
+  .problem-locs { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 2px; }
+  .problem-loc { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12px; }
+  .problem-loc .loc-label { word-break: break-word; }
+  .problem-loc .loc-meta { color: var(--ink-2); font-variant-numeric: tabular-nums; font-size: 11px; }
+  .problem-loc .loc-file { color: var(--ink-2); font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; }
+  .problem-more { background: transparent; color: var(--vscode-textLink-foreground); padding: 2px 0; font-size: 11px; text-align: left; }
+  .problem-more:hover { text-decoration: underline; }
   .empty { color: var(--ink-2); padding: 8px 0; }
   .links { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .links ul { list-style: none; padding: 0; margin: 4px 0 0; }

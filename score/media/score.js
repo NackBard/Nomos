@@ -319,6 +319,20 @@
     return S.components[p.component].hint;
   }
 
+  const StructuralComponents = new Set(["acyclic", "containment", "mainSequence"]);
+  const TopProblemLocations = 3;
+
+  function shortPath(file, line) {
+    if (!file) return "";
+    const parts = file.split("/");
+    const tail = parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : file;
+    return line ? `${tail}:${line}` : tail;
+  }
+
+  function revealInGraph(moduleId) {
+    vscode.postMessage({ type: "revealInGraph", module: moduleId });
+  }
+
   function problems(parent, list, withModule) {
     const c = card(parent, S.cards.problems, S.cards.problemsAbout, true);
     if (!list.length) {
@@ -341,8 +355,42 @@
         what.append(" · ");
       }
       what.append(`${S.components[p.component].name} ${number.format(p.value)} (${S.scores[p.score].name})`);
+      if (StructuralComponents.has(p.component)) {
+        const g = el("a", { class: "graph-link", title: S.tips.revealInGraph }, what, S.onGraph);
+        g.addEventListener("click", () => revealInGraph(p.module));
+      }
       el("div", { class: "detail" }, what, componentDetail(p.component, p.inputs));
       el("div", { class: "hint" }, what, componentHint(p));
+      if (p.locations?.length) {
+        const ul = el("ul", { class: "problem-locs" }, what);
+        let expanded = false;
+        const renderLocs = () => {
+          ul.textContent = "";
+          const shown = expanded ? p.locations : p.locations.slice(0, TopProblemLocations);
+          for (const loc of shown) {
+            const li = el("li", { class: "problem-loc" }, ul);
+            if (loc.file) {
+              const tipText = `${loc.file}${loc.line ? `:${loc.line}` : ""}\n${S.tips.openCode}`;
+              const link = el("a", { class: "loc-label", title: tipText }, li, loc.label);
+              link.addEventListener("click", () => openCode(loc.file, loc.line));
+            } else {
+              el("span", { class: "loc-label" }, li, loc.label);
+            }
+            if (loc.detail) el("span", { class: "loc-meta" }, li, loc.detail);
+            if (loc.file) el("span", { class: "loc-file", title: loc.file }, li, shortPath(loc.file, loc.line));
+          }
+        };
+        renderLocs();
+        if (p.locations.length > TopProblemLocations) {
+          const rest = p.locations.length - TopProblemLocations;
+          const more = el("button", { class: "problem-more", type: "button" }, what, fill(S.showMore, rest));
+          more.addEventListener("click", () => {
+            expanded = !expanded;
+            more.textContent = expanded ? S.showLess : fill(S.showMore, rest);
+            renderLocs();
+          });
+        }
+      }
     }
   }
 
