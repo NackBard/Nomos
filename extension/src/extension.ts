@@ -5,6 +5,8 @@ import * as vscode from "vscode";
 import { createHash } from "node:crypto";
 import { BundleFolderName, PacksFileName, collectRegistry, findRuntime, implicitWorkspace, inspectCommand, launchConfig, missingPacks, readPacks, readRegistry, selectBundled, writeWorkspaceFile } from "./core/bundle";
 import type { Registry, RuntimeHost, RuntimeRequirement } from "./core/bundle";
+import { diffRuns, formatDelta, loadSnapshot, saveSnapshot, snapshotPath } from "./core/cache";
+import type { RunDelta } from "./core/cache";
 import type { AnalysisRun, AnalyzerConfig, Finding, Workspace } from "./core/model";
 import { RulesFileName, localizeFinding, readRules } from "./core/l10n";
 import type { Translate } from "./core/l10n";
@@ -23,8 +25,8 @@ import type { ModuleRef, TreeTexts } from "./ui/trees";
 /** Language packs the person declined to be asked about again, kept in globalState (D-062). */
 const DeclinedPacksKey = "nomos.declinedPacks";
 
-/** What the end-to-end test and the agents extension read (D-063); the extension has no other public surface. */
-export interface NomosApi { runs(): AnalysisRun[]; errors(): string[]; registry(): Registry; onDidAnalyze: vscode.Event<void> }
+/** What the end-to-end test and the agents/score extensions read (D-063, D-065); the extension has no other public surface. */
+export interface NomosApi { runs(): AnalysisRun[]; previousRuns?(): AnalysisRun[]; errors(): string[]; registry(): Registry; onDidAnalyze: vscode.Event<void> }
 
 const severities: Record<Finding["level"], vscode.DiagnosticSeverity> = {
   error: vscode.DiagnosticSeverity.Error,
@@ -105,6 +107,9 @@ class MetricLens implements vscode.CodeLensProvider {
 
 export function activate(context: vscode.ExtensionContext): NomosApi {
   let runs: AnalysisRun[] = [];
+  let previousRuns: AnalysisRun[] = [];
+  let lastDeltas: RunDelta[] = [];
+  let stale = false;
   let errors: string[] = [];
   let running: AbortController | undefined;
 
@@ -308,14 +313,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     findingsView.description = parts.join(" · ") || undefined;
   }
 
-  function publish(planned = runs.length): void {
-    showDiagnostics();
-    refreshCurrentFile();
-    refreshFindingsView();
-    paradigms.update(runs, texts);
-    lenses.refresh();
-    refreshGraph();
-
+  function updateStatus(planned = runs.length): void {
     const total = runs.reduce((sum, run) => sum + run.findings.length, 0);
     const scores = runs.filter((r) => r.facts.health).map((r) => `${r.language} ${r.facts.health!.score}`).join(", ");
     if (planned === 0) {
@@ -325,10 +323,29 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
         ...(missingIds.size ? [t("Language packs for the files found: {0}", [...missingIds].join(", "))] : [])].join("\n");
     } else {
       const counted = total === 1 ? t("Nomos: {0} finding", total) : t("Nomos: {0} findings", total);
-      status.text = `$(telescope) ${counted}${scores ? ` · ${t("health {0}", scores)}` : ""}`;
-      status.tooltip = [t("Statistics for your own analysis, not a verdict. Click to analyze again."), ...practiceLines].join("\n");
+      const totalDelta = lastDeltas.reduce((sum, d) => sum + d.findingsDelta, 0);
+      const deltaMark = lastDeltas.length && totalDelta !== 0 ? ` (${formatDelta(totalDelta)})` : "";
+      const staleMark = stale ? ` · ${t("stale")}` : "";
+      status.text = `${stale ? "$(history)" : "$(telescope)"} ${counted}${deltaMark}${scores ? ` · ${t("health {0}", scores)}` : ""}${staleMark}`;
+      const deltaLines = lastDeltas.map((d) =>
+        t("{0}: findings {1}, LOC {2}, cycles {3}", d.language, formatDelta(d.findingsDelta), formatDelta(d.locDelta), formatDelta(d.cyclesDelta)));
+      status.tooltip = [
+        stale ? t("Files changed since the last analysis. Click to analyze again.") : t("Statistics for your own analysis, not a verdict. Click to analyze again."),
+        ...deltaLines,
+        ...practiceLines,
+      ].join("\n");
     }
     status.show();
+  }
+
+  function publish(planned = runs.length): void {
+    showDiagnostics();
+    refreshCurrentFile();
+    refreshFindingsView();
+    paradigms.update(runs, texts);
+    lenses.refresh();
+    refreshGraph();
+    updateStatus(planned);
   }
 
   async function analyzeAll(): Promise<void> {
@@ -372,9 +389,18 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     });
     if (running !== controller) return;
     running = undefined;
+    if (runs.length) {
+      previousRuns = runs;
+      lastDeltas = diffRuns(previousRuns, fresh);
+    }
+    stale = false;
     runs = fresh;
     errors = failures;
     practiceLines = lines;
+    const folders = workspaceFolders();
+    if (folders.length && fresh.length) {
+      try { saveSnapshot(snapshotPath(storage, folders), fresh); } catch { /* cache is best-effort */ }
+    }
     publish(planned);
     analyzedEvent.fire();
     for (const message of failures) {
@@ -510,10 +536,30 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     }),
     vscode.workspace.onDidSaveTextDocument((document) => {
       const own = path.basename(document.uri.fsPath) === WorkspaceFileName || path.basename(path.dirname(document.uri.fsPath)) === ".nomos";
-      if (!own && vscode.workspace.getConfiguration("nomos").get<boolean>("analyzeOnSave", false)) void analyzeAll();
+      if (own) return;
+      if (vscode.workspace.getConfiguration("nomos").get<boolean>("analyzeOnSave", false)) {
+        void analyzeAll();
+      } else if (runs.length && !stale) {
+        stale = true;
+        updateStatus();
+      }
     }),
   );
-  return { runs: () => runs, errors: () => errors, registry, onDidAnalyze: analyzedEvent.event };
+
+  // Restore the last analysis from globalStorage on startup without running any analyzer (Stage 23.1, D-042).
+  const folders = workspaceFolders();
+  if (vscode.workspace.isTrusted && folders.length) {
+    const cached = loadSnapshot(snapshotPath(storage, folders));
+    if (cached?.length) {
+      runs = cached;
+      analyzed = true;
+      void vscode.commands.executeCommand("setContext", "nomos.analyzed", true);
+      publish(runs.length);
+      analyzedEvent.fire();
+    }
+  }
+
+  return { runs: () => runs, previousRuns: () => previousRuns, errors: () => errors, registry, onDidAnalyze: analyzedEvent.event };
 }
 
 export function deactivate(): void {}

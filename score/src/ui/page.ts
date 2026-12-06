@@ -57,6 +57,9 @@ export function scorePage(nonce: string, script: string, locale: Locale): string
   .tile .label { color: var(--ink-2); font-size: 12px; }
   .tile .value { font-size: 28px; font-weight: 600; line-height: 1.2; }
   .tile .value small { font-size: 12px; font-weight: 400; color: var(--ink-2); }
+  .tile .delta { font-size: 12px; font-weight: 600; margin-left: 6px; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  .tile .delta.up { color: var(--series-3); }
+  .tile .delta.down { color: var(--low); }
   .tile .about { margin: 2px 0 0; }
   .meter { height: 4px; background: var(--grid); border-radius: 2px; margin-top: 6px; overflow: hidden; }
   .meter > div { height: 100%; border-radius: 2px; }

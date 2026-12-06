@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { PacksFileName, RegistryFileName, collectRegistry, findRuntime, inspectCommand, missingPacks, readPacks, programIn, implicitWorkspace, launchConfig, readRegistry, runtimeArgument, selectBundled, writeWorkspaceFile } from "../core/bundle";
 import type { RuntimeHost, RuntimeRequirement } from "../core/bundle";
+import { diffRuns, formatDelta, loadSnapshot, saveSnapshot, snapshotPath } from "../core/cache";
 import { ContractError, checkContract } from "../core/contracts";
 import type { AnalysisRun, Facts, Finding } from "../core/model";
 import { choiceToStore, describePractices, readPractices } from "../core/practices";
@@ -149,6 +150,35 @@ test("findModuleTarget resolves by module id, type id or active file with its fo
   assert.deepEqual(findModuleTarget([run], { id: "B.Y" }), { language: "toy", module: "B", folder: "lib" });
   assert.deepEqual(findModuleTarget([run], undefined, (root) => (root === "/ws" ? "src/app/a.toy" : undefined)), { language: "toy", module: "A", folder: "src/app" });
   assert.equal(findModuleTarget([run], { module: "Missing" }), undefined);
+});
+
+test("snapshots round-trip through globalStorage and diffRuns computes pure deltas", () => {
+  const tmp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "nomos-cache-"));
+  try {
+    const file = snapshotPath(tmp, ["/ws/b", "/ws/a"]);
+    assert.equal(file, snapshotPath(tmp, ["/ws/a", "/ws/b"]));
+    assert.equal(loadSnapshot(file), undefined);
+    const before: AnalysisRun = { language: "toy", root: "/ws/a", facts, findings: [finding({}), finding({ ruleId: "R2" })], partial: false };
+    saveSnapshot(file, [before]);
+    const loaded = loadSnapshot(file)!;
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0].findings.length, 2);
+    const after: AnalysisRun = {
+      language: "toy", root: "/ws/a",
+      facts: { ...facts, modules: [{ ...facts.modules[0], loc: 10 }, facts.modules[1]], cycles: [] },
+      findings: [finding({})],
+      partial: false,
+    };
+    const [delta] = diffRuns(loaded, [after]);
+    assert.equal(delta.findingsDelta, -1);
+    assert.equal(delta.locDelta, 7);
+    assert.equal(delta.cyclesDelta, -1);
+    assert.equal(formatDelta(delta.findingsDelta), "−1");
+    assert.equal(formatDelta(delta.locDelta), "+7");
+    assert.equal(formatDelta(0), "0");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("a finding is described as a heuristic with its explanation", () => {

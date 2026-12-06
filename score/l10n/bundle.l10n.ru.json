@@ -141,6 +141,7 @@
   "Units by the share of the system a change of them reaches (blast radius).": "Единицы по доле системы, которую задевает их правка (blast radius).",
   "Units whose change reaches at least a quarter of the system.": "Единицы, правка которых задевает не меньше четверти системы.",
   "On graph": "На графе",
+  "Change since the previous analysis": "Изменение относительно предыдущего анализа",
   "Show {0} more": "Показать ещё {0}",
   "Show less": "Свернуть",
   "Show this module on the Nomos dependency graph": "Показать этот модуль на графе зависимостей Nomos",

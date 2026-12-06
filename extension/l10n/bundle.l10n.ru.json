@@ -219,5 +219,8 @@
   "confidence": "уверенность",
   "Filter findings": "Фильтр находок",
   "Leave all unticked to show every finding": "Снимите все галочки, чтобы показать все находки",
-  "This file is not part of the last analysis.": "Этот файл не входит в последний анализ."
+  "This file is not part of the last analysis.": "Этот файл не входит в последний анализ.",
+  "stale": "устарел",
+  "{0}: findings {1}, LOC {2}, cycles {3}": "{0}: находок {1}, строк {2}, циклов {3}",
+  "Files changed since the last analysis. Click to analyze again.": "Файлы изменены после последнего анализа. Щёлкните, чтобы обновить."
 }

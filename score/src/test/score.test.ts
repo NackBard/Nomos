@@ -128,6 +128,14 @@ test("dashboards: the system, a module and a double-clicked unit", () => {
     { label: "B", detail: "BR 2", file: undefined, line: undefined },
   ]);
   assert.deepEqual(findProblem(view.problems, "a", "cohesion").locations, [{ label: "B", detail: "LCOM4 2", file: undefined, line: undefined }]);
+  // Before/after delta compares two snapshots numerically without verdicts.
+  const clean = analyse({ ...run, findings: [] });
+  const compared = systemView(clean, a);
+  assert.ok(typeof compared.delta?.overall === "number" && compared.delta.overall > 0);
+  assert.ok(typeof compared.delta?.scores.conformance === "number" && compared.delta.scores.conformance > 0);
+  assert.equal(compared.delta?.scores.stability, 0);
+  const modCompared = moduleView(clean, "b", undefined, a)!;
+  assert.ok(typeof modCompared.delta?.scores.conformance === "number" && modCompared.delta.scores.conformance > 0);
   // Deterministic: the same input gives the same JSON.
   assert.equal(JSON.stringify(systemView(analyse(run))), JSON.stringify(view));
 });

@@ -19,7 +19,7 @@ const CoreId = "honestarchitector.nomos";
 const PanelType = "nomosScore.dashboard";
 
 /** The part of the core API the scores use (extension/src/extension.ts). */
-interface NomosApi { runs(): AnalysisRun[]; onDidAnalyze?: vscode.Event<void> }
+interface NomosApi { runs(): AnalysisRun[]; previousRuns?(): AnalysisRun[]; onDidAnalyze?: vscode.Event<void> }
 
 /** What the core's graph sends on a double click (D-065). */
 interface InspectTarget { language?: string; root?: string; role?: string; id?: string }
@@ -37,7 +37,9 @@ export function activate(context: vscode.ExtensionContext): void {
   let shown: Shown = { view: "system" };
   let runIndex = 0;
   let analyses: (Analysis | undefined)[] = [];
+  let prevAnalyses: (Analysis | undefined)[] = [];
   let runs: AnalysisRun[] = [];
+  let prevRuns: AnalysisRun[] = [];
   let listening = false;
   let stale = false;
 
@@ -58,13 +60,23 @@ export function activate(context: vscode.ExtensionContext): void {
   /** Runs in Ordinal order of language and root; analyses are computed when first shown. */
   function load(api: NomosApi): void {
     runs = [...api.runs()].sort((a, b) => ordinal(a.language, b.language) || ordinal(a.root, b.root));
+    prevRuns = [...(api.previousRuns?.() ?? [])];
     analyses = runs.map(() => undefined);
+    prevAnalyses = runs.map(() => undefined);
     if (runIndex >= runs.length) runIndex = 0;
   }
 
   function analysisOf(index: number): Analysis | undefined {
     if (!runs[index]) return undefined;
     return (analyses[index] ??= analyse(runs[index]));
+  }
+
+  function previousOf(index: number): Analysis | undefined {
+    const run = runs[index];
+    if (!run) return undefined;
+    if (prevAnalyses[index] !== undefined) return prevAnalyses[index];
+    const match = prevRuns.find((p) => p.language === run.language && p.root === run.root);
+    return match ? (prevAnalyses[index] = analyse(match)) : undefined;
   }
 
   function runLabels(): string[] {
@@ -79,12 +91,13 @@ export function activate(context: vscode.ExtensionContext): void {
     if (stale) return;
     const strings = scoreStrings(current ?? (current = translator(vscode.l10n.bundle, localeOf(vscode.env.language))));
     const analysis = analysisOf(runIndex);
+    const previous = previousOf(runIndex);
     let data: SystemView | ModuleView | undefined;
     let missing: string | undefined;
     if (analysis && shown.view === "module") {
-      data = moduleView(analysis, shown.module, shown.selected);
+      data = moduleView(analysis, shown.module, shown.selected, previous);
       if (!data) missing = shown.module;
-    } else if (analysis) data = systemView(analysis);
+    } else if (analysis) data = systemView(analysis, previous);
     panel.title = shown.view === "module" && data ? t("Score: {0}", (data as ModuleView).module.name) : t("Nomos: Score");
     void panel.webview.postMessage({ type: "score", data, missing, runs: runLabels(), run: runIndex, strings });
   }

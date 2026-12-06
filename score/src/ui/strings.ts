@@ -114,6 +114,7 @@ export function scoreStrings(t: Translate) {
       openModule: t.template("Click to open the module's dashboard"),
       openCode: t.template("Click to open the code"),
       revealInGraph: t.template("Show this module on the Nomos dependency graph"),
+      delta: t.template("Change since the previous analysis"),
       omitted: t.template("{0} less visible {0|unit is|units are|units are} not drawn"),
     },
     onGraph: t.template("On graph"),

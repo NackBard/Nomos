@@ -18,6 +18,12 @@ export interface ProblemLocation { label: string; detail?: string; file?: string
 export interface Problem extends Loss { name: string; locations: ProblemLocation[] }
 export interface Bucket { from: number; to: number; count: number }
 
+export interface ScoreDelta {
+  overall: number | null;
+  scores: Partial<Record<ScoreKey, number | null>>;
+  scalability?: number | null;
+}
+
 export interface SystemView {
   view: "system";
   language: string;
@@ -27,6 +33,7 @@ export interface SystemView {
   overall: number | null;
   scores: { key: ScoreKey; value: number | null }[];
   scalability: Scalability;
+  delta?: ScoreDelta;
   classes: Record<VisibilityClass, number>;
   modules: ModuleRow[];
   points: UnitPoint[];
@@ -50,6 +57,7 @@ export interface ModuleView {
   view: "module";
   language: string;
   module: ModuleRow & { components: ModuleScore["scores"] };
+  delta?: ScoreDelta;
   /** Every module, for the module's place on Martin's diagram. */
   modules: ModuleRow[];
   systemOverall: number | null;
@@ -202,7 +210,13 @@ function problem(a: Analysis, loss: Loss): Problem {
   return { ...loss, name: a.modules.find((m) => m.id === loss.module)?.name ?? loss.module, locations: problemLocations(a, loss) };
 }
 
-export function systemView(a: Analysis): SystemView {
+function diffValue(now: number | null | undefined, before: number | null | undefined): number | null {
+  if (typeof now !== "number" || typeof before !== "number") return null;
+  const d = Math.round((now - before) * 10) / 10;
+  return Object.is(d, -0) ? 0 : d;
+}
+
+export function systemView(a: Analysis, previous?: Analysis): SystemView {
   const n = a.graph.ids.length;
   const classes: Record<VisibilityClass, number> = { core: 0, shared: 0, control: 0, periphery: 0 };
   for (const u of a.units) classes[u.cls]++;
@@ -217,6 +231,11 @@ export function systemView(a: Analysis): SystemView {
     }
   }
   const facts = a.run.facts;
+  const delta: ScoreDelta | undefined = previous ? {
+    overall: diffValue(a.system.overall, previous.system.overall),
+    scores: Object.fromEntries(a.system.scores.map((s) => [s.key, diffValue(s.value, previous.system.scores.find((p) => p.key === s.key)?.value)])),
+    scalability: diffValue(a.scalability.value, previous.scalability.value),
+  } : undefined;
   return {
     view: "system",
     language: a.run.language,
@@ -226,6 +245,7 @@ export function systemView(a: Analysis): SystemView {
     overall: a.system.overall,
     scores: a.system.scores,
     scalability: a.scalability,
+    delta,
     classes,
     modules: a.modules.map(row),
     points: shown.map((u) => point(a, u.index)),
@@ -252,7 +272,7 @@ export function moduleOfTarget(a: Analysis, id: string): { module: string; unit?
   return { module: entity.module, unit };
 }
 
-export function moduleView(a: Analysis, moduleId: string, selected?: string): ModuleView | undefined {
+export function moduleView(a: Analysis, moduleId: string, selected?: string, previous?: Analysis): ModuleView | undefined {
   const m = a.modules.find((x) => x.id === moduleId);
   if (!m) return undefined;
   const facts = a.run.facts;
@@ -303,10 +323,16 @@ export function moduleView(a: Analysis, moduleId: string, selected?: string): Mo
   const links = (map: Map<string, number>): Link[] =>
     [...map].map(([module, count]) => ({ module, name: names.get(module) ?? module, count })).sort((x, y) => y.count - x.count || ordinal(x.module, y.module));
 
+  const prevModule = previous?.modules.find((x) => x.id === moduleId);
+  const delta: ScoreDelta | undefined = prevModule ? {
+    overall: diffValue(m.overall, prevModule.overall),
+    scores: Object.fromEntries(m.scores.map((s) => [s.key, diffValue(s.value, prevModule.scores.find((p) => p.key === s.key)?.value)])),
+  } : undefined;
   return {
     view: "module",
     language: a.run.language,
     module: { ...row(m), components: m.scores },
+    delta,
     modules: a.modules.map(row),
     systemOverall: a.system.overall,
     units,

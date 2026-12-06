@@ -474,11 +474,15 @@
 
   // ---- tiles --------------------------------------------------------------------------------------------------------
 
-  function tile(parent, name, value, about, parts) {
+  function tile(parent, name, value, about, parts, delta) {
     const t = el("div", { class: "tile" }, parent);
     el("div", { class: "label" }, t, name);
     const v = el("div", { class: "value" }, t, show(value));
     if (value !== null && value !== undefined) el("small", {}, v, " / 100");
+    if (typeof delta === "number" && delta !== 0) {
+      const sign = delta > 0 ? `+${number.format(delta)}` : `−${number.format(Math.abs(delta))}`;
+      el("span", { class: `delta ${delta > 0 ? "up" : "down"}`, title: S.tips.delta }, v, sign);
+    }
     meter(t, value);
     if (about) el("p", { class: "about" }, t, about);
     if (parts?.length) {
@@ -522,9 +526,9 @@
     header(data, `${S.title} · ${data.language}`, false);
     el("p", { class: "note" }, app, `${fill(S.summary, data.modules.length, data.units, data.edges, data.loc)}. ${S.note}`);
     const tiles = el("div", { class: "tiles" }, app);
-    tile(tiles, S.scores.overall.name, data.overall, S.scores.overall.about);
-    for (const s of data.scores) tile(tiles, S.scores[s.key].name, s.value, S.scores[s.key].about);
-    tile(tiles, S.scores.scalability.name, data.scalability.value, S.scores.scalability.about, scalabilityParts(data.scalability, data.units));
+    tile(tiles, S.scores.overall.name, data.overall, S.scores.overall.about, null, data.delta?.overall);
+    for (const s of data.scores) tile(tiles, S.scores[s.key].name, s.value, S.scores[s.key].about, null, data.delta?.scores?.[s.key]);
+    tile(tiles, S.scores.scalability.name, data.scalability.value, S.scores.scalability.about, scalabilityParts(data.scalability, data.units), data.delta?.scalability);
     const grid = el("div", { class: "grid" }, app);
     problems(grid, data.problems, true);
     martin(grid, data.modules);
@@ -541,9 +545,9 @@
     header(data, `${m.name}`, true);
     el("p", { class: "note" }, app, `${m.id} · ${data.language}. ${fill(S.moduleSummary, m.units, m.loc, m.findings, show(data.systemOverall))}${m.zone ? ` · ${S.zones[m.zone]}` : ""}`);
     const tiles = el("div", { class: "tiles" }, app);
-    tile(tiles, S.scores.overall.name, m.overall, S.scores.overall.about);
+    tile(tiles, S.scores.overall.name, m.overall, S.scores.overall.about, null, data.delta?.overall);
     for (const s of m.components) {
-      tile(tiles, S.scores[s.key].name, s.value, null, s.components.map((c) => ({ name: S.components[c.key].name, value: c.value, detail: c.value === null ? S.notDefined : componentDetail(c.key, c.inputs) })));
+      tile(tiles, S.scores[s.key].name, s.value, null, s.components.map((c) => ({ name: S.components[c.key].name, value: c.value, detail: c.value === null ? S.notDefined : componentDetail(c.key, c.inputs) })), data.delta?.scores?.[s.key]);
     }
     const grid = el("div", { class: "grid" }, app);
     problems(grid, data.problems, false);
