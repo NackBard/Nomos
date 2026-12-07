@@ -11,7 +11,7 @@ import { choiceToStore, describePractices, readPractices } from "../core/practic
 import type { Practice } from "../core/practices";
 import { AnalyzerError, analyze, readManifest, readWorkspace, writePractices } from "../core/runner";
 import { readFindings, readRuleTitles } from "../core/sarif";
-import { buildFocus, buildGraph, describeFinding, fileContext, filterFindings, findModuleTarget, formatMetrics, groupFindings, groupFindingsBy, groupSkipped, lensesFor, moduleFolder, neighbourGroup, shapeOf, summarizeStyles } from "../core/views";
+import { buildFocus, buildGraph, describeFinding, fileContext, filterFindings, findModuleTarget, formatMetrics, groupFindings, groupFindingsBy, groupSkipped, lensesFor, moduleFolder, neighbourGroup, resolveCodeLensMode, shapeOf, summarizeStyles } from "../core/views";
 
 const facts: Facts = {
   schemaVersion: "1.0.0",
@@ -653,4 +653,28 @@ test("the list of known packs is optional", () => {
   assert.deepEqual(readPacks(path.join(folder, PacksFileName)), []);
   fs.writeFileSync(path.join(folder, PacksFileName), JSON.stringify([{ name: "nomos-toy", analyzers: [] }]));
   assert.deepEqual(readPacks(path.join(folder, PacksFileName)), [{ name: "nomos-toy", analyzers: [] }]);
+});
+
+test("resolveCodeLensMode and lensesFor notable/all/off modes", () => {
+  assert.equal(resolveCodeLensMode("notable"), "notable");
+  assert.equal(resolveCodeLensMode("all"), "all");
+  assert.equal(resolveCodeLensMode("off"), "off");
+  assert.equal(resolveCodeLensMode(true), "all");
+  assert.equal(resolveCodeLensMode(false), "off");
+  assert.equal(resolveCodeLensMode(undefined), "notable");
+
+  const sample: Facts = {
+    ...facts,
+    types: [
+      { id: "A.Small", name: "Small", module: "A", location: { file: "a.toy", startLine: 1 }, metrics: { wmc: 2, cbo: 1, lcom4: 1, dit: 0 } },
+      { id: "A.Big", name: "Big", module: "A", location: { file: "a.toy", startLine: 10 }, metrics: { wmc: 25, cbo: 2, lcom4: 1, dit: 0 } },
+    ],
+    functions: [
+      { id: "A.trivial", name: "trivial", module: "A", location: { file: "a.toy", startLine: 2 }, metrics: { cyclomatic: 1, maxNesting: 0, lines: 4, parameterCount: 1 } },
+      { id: "A.complex", name: "complex", module: "A", location: { file: "a.toy", startLine: 20 }, metrics: { cyclomatic: 8, maxNesting: 2, lines: 18, parameterCount: 2 } },
+    ],
+  };
+  assert.equal(lensesFor(sample, "a.toy", "off").length, 0);
+  assert.deepEqual(lensesFor(sample, "a.toy", "all").map((l) => l.entityId), ["A.Small", "A.trivial", "A.Big", "A.complex"]);
+  assert.deepEqual(lensesFor(sample, "a.toy", "notable").map((l) => l.entityId), ["A.Big", "A.complex"]);
 });

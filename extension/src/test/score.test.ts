@@ -146,3 +146,42 @@ test("soft and the templates", () => {
   assert.equal(format("{0} {0|модуль|модуля|модулей}", ["5"]), "5 модулей");
   assert.equal(translator({ Units: "Единицы" }, "ru").template("Units"), "Единицы");
 });
+
+test("mainSequence and Martin zone are omitted for modules without types or without active oop paradigm", () => {
+  const nonOopFacts: Facts = {
+    analyzer: { language: "demo" },
+    files: [
+      { path: "util.src", loc: 100, module: "util" },
+      { path: "data.src", loc: 100, module: "data" },
+      { path: "oop.src", loc: 100, module: "oop" },
+    ],
+    modules: [
+      // Free-function utility module: no types, D = 1 (A = 0, I = 0)
+      { id: "util", name: "util", files: ["util.src"], loc: 100, metrics: { ca: 2, ce: 0, instability: 0, abstractness: 0, distance: 1 }, activeParadigms: ["functional"] },
+      // Struct/record module with types, but without oop paradigm
+      { id: "data", name: "data", files: ["data.src"], loc: 100, metrics: { ca: 2, ce: 0, instability: 0, abstractness: 0, distance: 1 }, activeParadigms: ["procedural"] },
+      // OOP module with types and active oop paradigm
+      { id: "oop", name: "oop", files: ["oop.src"], loc: 100, metrics: { ca: 2, ce: 0, instability: 0, abstractness: 0, distance: 1 }, activeParadigms: ["oop"] },
+    ],
+    types: [
+      { id: "data.Dto", name: "Dto", module: "data", kind: "struct", isAbstract: false, metrics: { cbo: 0, wmc: 2, dit: 0, lcom4: 1 } },
+      { id: "oop.Svc", name: "Svc", module: "oop", kind: "class", isAbstract: false, metrics: { cbo: 0, wmc: 2, dit: 0, lcom4: 1 } },
+    ],
+    functions: [
+      { id: "util.helper", name: "helper", module: "util", metrics: { cyclomatic: 1, lines: 5, maintainabilityIndex: 90 } },
+    ],
+    dependencies: [],
+    cycles: [],
+  };
+  const a = analyse({ language: "demo", root: "/r", facts: nonOopFacts, findings: [] });
+  const byId = new Map(a.modules.map((m) => [m.id, m]));
+  const ms = (id: string) => byId.get(id)!.scores.find((s) => s.key === "stability")!.components.find((c) => c.key === "mainSequence")!.value;
+  assert.equal(ms("util"), null);
+  assert.equal(byId.get("util")!.zone, null);
+  assert.equal(ms("data"), null);
+  assert.equal(byId.get("data")!.zone, null);
+  close(ms("oop"), 0);
+  assert.equal(byId.get("oop")!.zone, "pain");
+  assert.equal(a.losses.some((l) => (l.module === "util" || l.module === "data") && l.component === "mainSequence"), false);
+  assert.equal(a.losses.some((l) => l.module === "oop" && l.component === "mainSequence"), true);
+});

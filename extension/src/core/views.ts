@@ -176,19 +176,44 @@ export function neighbourGroup(groups: number[], graph: number | undefined): num
   return index > 0 ? sorted[index - 1] : sorted[1];
 }
 
-export interface Lens { line: number; text: string }
+export type CodeLensMode = "notable" | "all" | "off";
+
+/** Normalizes the `nomos.codeLens` setting, preserving backward compatibility with legacy booleans. */
+export function resolveCodeLensMode(raw: unknown): CodeLensMode {
+  if (raw === false || raw === "off") return "off";
+  if (raw === true || raw === "all") return "all";
+  return "notable";
+}
+
+export interface Lens { line: number; text: string; entityId: string; module: string; role: "type" | "function" }
 
 // All names below are metrics of spec/metrics.md, common to every language.
 const FunctionMetrics = ["cyclomatic", "maxNesting", "lines", "parameterCount"];
 const TypeMetrics = ["wmc", "cbo", "lcom4", "dit"];
 
-function lensesOf(entities: Entity[], names: string[], file: string): Lens[] {
-  return entities.filter((e) => e.location?.file === file).map((e) => ({ line: e.location!.startLine, text: formatMetrics(e.metrics, names) })).filter((l) => l.text.length > 0);
+/** Sensitivity heuristics for "notable" CodeLens mode: hides trivial getters, tiny helpers and plain DTOs. */
+function isNotableFunction(e: Entity): boolean {
+  const m = e.metrics;
+  return (m.cyclomatic ?? 0) >= 6 || (m.maxNesting ?? 0) >= 3 || (m.lines ?? 0) >= 30 || (m.parameterCount ?? 0) >= 5;
+}
+
+function isNotableType(e: Entity): boolean {
+  const m = e.metrics;
+  return (m.wmc ?? 0) >= 20 || (m.cbo ?? 0) >= 6 || (m.lcom4 ?? 0) >= 2 || (m.dit ?? 0) >= 3;
+}
+
+function lensesOf(entities: Entity[], names: string[], file: string, role: "type" | "function", mode: CodeLensMode): Lens[] {
+  const check = role === "type" ? isNotableType : isNotableFunction;
+  return entities
+    .filter((e) => e.location?.file === file && (mode === "all" || check(e)))
+    .map((e) => ({ line: e.location!.startLine, text: formatMetrics(e.metrics, names), entityId: e.id, module: e.module, role }))
+    .filter((l) => l.text.length > 0);
 }
 
 /** CodeLens data of one file, with paths relative to the analysis root. */
-export function lensesFor(facts: Facts, file: string): Lens[] {
-  return [...lensesOf(facts.types, TypeMetrics, file), ...lensesOf(facts.functions, FunctionMetrics, file)].sort((a, b) => a.line - b.line);
+export function lensesFor(facts: Facts, file: string, mode: CodeLensMode = "all"): Lens[] {
+  if (mode === "off") return [];
+  return [...lensesOf(facts.types, TypeMetrics, file, "type", mode), ...lensesOf(facts.functions, FunctionMetrics, file, "function", mode)].sort((a, b) => a.line - b.line);
 }
 
 export type GraphDirection = "top-down" | "left-right";

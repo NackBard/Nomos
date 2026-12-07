@@ -5,6 +5,7 @@ import type { RunDelta } from "../core/cache";
 import type { Locale, Translate } from "../core/l10n";
 import type { AnalysisRun, Finding } from "../core/model";
 import { confidenceText, fileContext, formatMetrics } from "../core/views";
+import { changes as gitChanges } from "../ai/core/git";
 
 const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -21,11 +22,13 @@ export interface SidebarFindingItem {
   ruleTitle: string;
   category: string;
   level: Finding["level"];
+  severity: string;
   confidence: Finding["confidence"];
   confidenceLabel: string;
   message: string;
   explanation: string;
   module: string;
+  inGitChanges: boolean;
 }
 
 export interface SidebarFileInfo {
@@ -47,6 +50,7 @@ export interface SidebarPayload {
   analyzed: boolean;
   stale: boolean;
   hasScore: boolean;
+  gitAvailable: boolean;
   delta?: { added: number; resolved: number };
   currentFile?: SidebarFileInfo;
   findings: SidebarFindingItem[];
@@ -66,7 +70,7 @@ function shortPath(file: string): string {
   return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : file;
 }
 
-function toItem(run: AnalysisRun, f: Finding, t: Translate): SidebarFindingItem {
+function toItem(run: AnalysisRun, f: Finding, t: Translate, changedFiles?: Set<string>): SidebarFindingItem {
   return {
     root: run.root,
     language: run.language,
@@ -80,12 +84,33 @@ function toItem(run: AnalysisRun, f: Finding, t: Translate): SidebarFindingItem 
     ruleTitle: f.ruleTitle,
     category: f.category,
     level: f.level,
+    severity: f.severity,
     confidence: f.confidence,
     confidenceLabel: confidenceText(f.confidence, t),
     message: f.message,
     explanation: f.explanation,
     module: f.module,
+    inGitChanges: changedFiles?.has(f.file) ?? false,
   };
+}
+
+function collectGitChangedFiles(runs: AnalysisRun[]): { available: boolean; byRoot: Map<string, Set<string>> } {
+  const byRoot = new Map<string, Set<string>>();
+  let available = false;
+  const base = vscode.workspace.getConfiguration("nomos").get<string>("ai.base", "").trim() || undefined;
+  const seen = new Set<string>();
+  for (const run of runs) {
+    if (seen.has(run.root)) continue;
+    seen.add(run.root);
+    try {
+      const diff = gitChanges(run.root, base);
+      available = true;
+      byRoot.set(run.root, new Set(diff.files.map((f) => f.file)));
+    } catch {
+      // Not a git repository or git is unavailable: hide the Git filter gracefully.
+    }
+  }
+  return { available, byRoot };
 }
 
 function sidebarHtml(nonce: string, scriptUri: string, locale: Locale): string {
@@ -233,6 +258,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     hasScore: boolean,
     t: Translate,
   ): void {
+    const git = runs.length ? collectGitChangedFiles(runs) : { available: false, byRoot: new Map<string, Set<string>>() };
     const ctx = activeFile && runs.length ? fileContext(runs, (root) => path.relative(root, activeFile)) : undefined;
     const currentFile: SidebarFileInfo | undefined = ctx
       ? {
@@ -247,12 +273,12 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
           types: ctx.types,
           functions: ctx.functions,
           inCycle: ctx.inCycle,
-          findings: ctx.findings.map((f) => toItem(ctx.run, f, t)),
+          findings: ctx.findings.map((f) => toItem(ctx.run, f, t, git.byRoot.get(ctx.run.root))),
         }
       : undefined;
 
     const allFindings = runs
-      .flatMap((run) => run.findings.map((f) => toItem(run, f, t)))
+      .flatMap((run) => run.findings.map((f) => toItem(run, f, t, git.byRoot.get(run.root))))
       .sort((a, b) => ordinal(a.file, b.file) || a.startLine - b.startLine || ordinal(a.ruleId, b.ruleId));
 
     const findingsDelta = deltas.reduce((sum, d) => sum + d.findingsDelta, 0);
@@ -263,6 +289,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
       analyzed: runs.length > 0,
       stale,
       hasScore,
+      gitAvailable: git.available,
       delta: deltas.length ? { added, resolved } : undefined,
       currentFile,
       findings: allFindings,
@@ -286,6 +313,9 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
         errors: t("Errors"),
         warnings: t("Warnings"),
         notes: t("Notes"),
+        highMedConfidence: t("High + medium"),
+        gitChangesOnly: t("Git changes"),
+        showInfoPatterns: t("Info ({0})"),
         groupFile: t("By file"),
         groupModule: t("By module"),
         groupRule: t("By rule"),

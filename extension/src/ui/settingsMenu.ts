@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { resolveCodeLensMode } from "../core/views";
 import { interfaceTranslator } from "./translate";
 
 /** Where a setting is written: where it is already set for this workspace, otherwise for the user. */
@@ -19,6 +20,11 @@ async function update(key: string, value: unknown): Promise<void> {
  */
 export async function showSettingsMenu(extensionId: string): Promise<void> {
   const t = interfaceTranslator();
+  const lensModes: Record<string, { label: string; detail: string }> = {
+    notable: { label: t("Notable only"), detail: t("Functions and types with higher complexity or coupling.") },
+    all: { label: t("All functions and types"), detail: t("Metrics above every function and type.") },
+    off: { label: t("Hidden"), detail: t("No CodeLens above the code.") },
+  };
   const looks: Record<string, { label: string; detail: string }> = {
     hint: { label: t("Faint hints"), detail: t("Dots under the code; not in the Problems panel.") },
     information: { label: t("Underlined"), detail: t("Blue underlines, listed in the Problems panel.") },
@@ -28,11 +34,11 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
   const on = t("on"), off = t("off");
   for (;;) {
     const settings = vscode.workspace.getConfiguration("nomos");
-    const lens = settings.get<boolean>("codeLens", true);
+    const lens = resolveCodeLensMode(settings.get("codeLens", "notable"));
     const look = settings.get<string>("diagnostics", "hint");
     const onSave = settings.get<boolean>("analyzeOnSave", false);
     const items: (vscode.QuickPickItem & { id: string })[] = [
-      { id: "codeLens", label: `$(symbol-numeric) ${t("Metrics above the code")}`, description: lens ? on : off, detail: t("CodeLens above functions and types.") },
+      { id: "codeLens", label: `$(symbol-numeric) ${t("Metrics above the code")}`, description: (lensModes[lens] ?? lensModes.notable).label, detail: t("CodeLens above functions and types.") },
       { id: "diagnostics", label: `$(eye) ${t("Findings in the editor")}`, description: (looks[look] ?? looks.hint).label, detail: t("The Findings view lists them in every case.") },
       { id: "analyzeOnSave", label: `$(save) ${t("Analyze after saving")}`, description: onSave ? on : off, detail: t("Runs the analysis again after a file is saved.") },
       { id: "practices", label: `$(checklist) ${t("Practices…")}`, detail: t("Which rules run; metrics are shown either way.") },
@@ -40,8 +46,12 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
     ];
     const picked = await vscode.window.showQuickPick(items, { title: t("Nomos: Settings"), placeHolder: t("Choose a setting to change") });
     if (!picked) return;
-    if (picked.id === "codeLens") await update("codeLens", !lens);
-    else if (picked.id === "analyzeOnSave") await update("analyzeOnSave", !onSave);
+    if (picked.id === "codeLens") {
+      const choice = await vscode.window.showQuickPick(
+        Object.entries(lensModes).map(([id, m]) => ({ id, label: m.label, detail: m.detail, description: id === lens ? t("current") : undefined })),
+        { title: t("Metrics above the code") });
+      if (choice && choice.id !== lens) await update("codeLens", choice.id);
+    } else if (picked.id === "analyzeOnSave") await update("analyzeOnSave", !onSave);
     else if (picked.id === "diagnostics") {
       const choice = await vscode.window.showQuickPick(
         Object.entries(looks).map(([id, l]) => ({ id, label: l.label, detail: l.detail, description: id === look ? t("current") : undefined })),

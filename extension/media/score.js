@@ -12,6 +12,8 @@
   let state = null;
   /** Sorting of the module table, kept while the page lives. */
   let sort = { key: "overall", dir: 1 };
+  /** Active tab on the system dashboard: "overview" (default) or "analytics". */
+  let activeTab = "overview";
 
   // ---- text ---------------------------------------------------------------------------------------------------------
 
@@ -462,8 +464,8 @@
     ], modules, (m) => openModule(m.id), { sort, onSort: (s) => (sort = s), title: S.tips.openModule });
   }
 
-  function hubList(parent, data) {
-    const c = card(parent, S.cards.hubs, S.cards.hubsAbout);
+  function hubList(parent, data, wide) {
+    const c = card(parent, S.cards.hubs, S.cards.hubsAbout, wide);
     if (!data.hubs.length) {
       el("div", { class: "empty" }, c, S.cards.noHubs);
       return;
@@ -535,15 +537,33 @@
     tile(tiles, S.scores.overall.name, data.overall, S.scores.overall.about, null, data.delta?.overall);
     for (const s of data.scores) tile(tiles, S.scores[s.key].name, s.value, S.scores[s.key].about, null, data.delta?.scores?.[s.key]);
     tile(tiles, S.scores.scalability.name, data.scalability.value, S.scores.scalability.about, scalabilityParts(data.scalability, data.units), data.delta?.scalability);
+    const tabsBar = el("div", { class: "tabs", role: "tablist" }, app);
     const grid = el("div", { class: "grid" }, app);
-    problems(grid, data.problems, true);
-    martin(grid, data.modules);
-    couplingChart(grid, data.modules);
-    visibilityChart(grid, data);
-    percolationChart(grid, data);
-    histogramChart(grid, data);
-    hubList(grid, data);
-    moduleTable(grid, data.modules);
+    const renderTab = () => {
+      tabsBar.textContent = "";
+      for (const [id, label] of [["overview", S.tabs.overview], ["analytics", S.tabs.analytics]]) {
+        const active = activeTab === id;
+        const btn = el("button", { class: active ? "tab active" : "tab", type: "button", role: "tab", "aria-selected": active ? "true" : "false" }, tabsBar, label);
+        btn.addEventListener("click", () => {
+          if (activeTab === id) return;
+          activeTab = id;
+          renderTab();
+        });
+      }
+      grid.textContent = "";
+      if (activeTab === "analytics") {
+        martin(grid, data.modules);
+        couplingChart(grid, data.modules);
+        visibilityChart(grid, data);
+        percolationChart(grid, data);
+        histogramChart(grid, data);
+      } else {
+        problems(grid, data.problems, true);
+        hubList(grid, data, true);
+        moduleTable(grid, data.modules);
+      }
+    };
+    renderTab();
   }
 
   function moduleView(data) {
@@ -622,6 +642,7 @@
     if (event.data.type !== "score") return;
     S = event.data.strings;
     state = event.data;
+    if (event.data.tab === "overview" || event.data.tab === "analytics") activeTab = event.data.tab;
     render();
     window.scrollTo(0, 0);
   });

@@ -6,6 +6,9 @@
   let data = null;
   let activeTab = "file";
   let levelFilter = "all";
+  let showInfo = false;
+  let highMedOnly = false;
+  let gitOnly = false;
   let groupBy = "file";
   let query = "";
   const collapsed = new Set();
@@ -75,9 +78,18 @@
     }
   }
 
+  function filterBase(list) {
+    return list.filter((f) => {
+      if (!showInfo && f.severity === "info") return false;
+      if (highMedOnly && f.confidence === "low") return false;
+      if (gitOnly && !f.inGitChanges) return false;
+      return true;
+    });
+  }
+
   function filterList(list) {
     const q = query.trim().toLowerCase();
-    return list.filter((f) => {
+    return filterBase(list).filter((f) => {
       if (levelFilter !== "all" && f.level !== levelFilter) return false;
       if (!q) return true;
       return f.message.toLowerCase().includes(q)
@@ -163,8 +175,8 @@
     // Tabs: This file vs All findings
     if (!cf && activeTab === "file") activeTab = "all";
     const tabs = el("div", { class: "tabs" }, app);
-    const fileCount = cf ? cf.findings.length : 0;
-    const allCount = data.findings.length;
+    const fileCount = cf ? filterBase(cf.findings).length : 0;
+    const allCount = filterBase(data.findings).length;
     for (const [id, label, count] of [["file", S.tabFile, fileCount], ["all", S.tabAll, allCount]]) {
       const btn = el("button", { class: `tab${activeTab === id ? " active" : ""}`, type: "button" }, tabs);
       el("span", {}, btn, label);
@@ -210,13 +222,36 @@
       });
     }
 
-    // Findings list
+    const extraRow = el("div", { class: "filter-row" }, controls);
+    const confPill = el("button", { class: `pill${highMedOnly ? " active" : ""}`, type: "button" }, extraRow, S.highMedConfidence);
+    confPill.addEventListener("click", () => {
+      highMedOnly = !highMedOnly;
+      render();
+    });
+    if (data.gitAvailable) {
+      const gitPill = el("button", { class: `pill${gitOnly ? " active" : ""}`, type: "button" }, extraRow, S.gitChangesOnly);
+      gitPill.addEventListener("click", () => {
+        gitOnly = !gitOnly;
+        render();
+      });
+    }
     const source = activeTab === "file" ? (cf ? cf.findings : []) : data.findings;
+    const infoCount = source.filter((f) => f.severity === "info").length;
+    if (infoCount > 0 || showInfo) {
+      const infoPill = el("button", { class: `pill${showInfo ? " active" : ""}`, type: "button" }, extraRow, fill(S.showInfoPatterns, infoCount));
+      infoPill.addEventListener("click", () => {
+        showInfo = !showInfo;
+        render();
+      });
+    }
+
+    // Findings list
     const visible = filterList(source);
     const list = el("div", { class: "list" }, app);
 
     if (!visible.length) {
-      el("div", { class: "muted" }, list, activeTab === "file" && !query && levelFilter === "all" ? S.noFileFindings : S.noFindings);
+      const hasActiveFilter = Boolean(query) || levelFilter !== "all" || highMedOnly || gitOnly;
+      el("div", { class: "muted" }, list, activeTab === "file" && !hasActiveFilter ? S.noFileFindings : S.noFindings);
     } else if (activeTab === "file") {
       for (const f of visible) renderFindingCard(list, f, S, false);
     } else {

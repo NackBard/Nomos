@@ -158,6 +158,8 @@ export function analyse(run: AnalysisRun): Analysis {
     const I = metric(m, "instability");
     const A = metric(m, "abstractness");
     const D = metric(m, "distance");
+    const oopActive = m.activeParadigms === undefined || m.activeParadigms.includes("oop");
+    const mainSeqApplies = D !== null && types.length > 0 && oopActive;
     const cycled = inModuleCycle.has(m.id);
     const inCycles = own.filter((u) => u.inCycle).length;
     const maxBlast = own.length ? Math.max(...own.map((u) => u.blastRadius)) : null;
@@ -170,7 +172,7 @@ export function analyse(run: AnalysisRun): Analysis {
     const cyclomatic = known(functions, "cyclomatic");
 
     const components: Record<ComponentKey, Component> = {
-      mainSequence: { key: "mainSequence", value: D === null ? null : 100 * (1 - D), inputs: { instability: I, abstractness: A, distance: D } },
+      mainSequence: { key: "mainSequence", value: mainSeqApplies ? 100 * (1 - D!) : null, inputs: { instability: I, abstractness: A, distance: D } },
       acyclic: { key: "acyclic", value: cycled ? 0 : own.length ? 100 * (1 - inCycles / own.length) : null, inputs: { moduleCycle: cycled ? 1 : 0, unitsInCycles: inCycles, units: own.length } },
       containment: { key: "containment", value: n > 1 && maxBlast !== null ? 100 * (1 - maxBlast / (n - 1)) : null, inputs: { maxBlastRadius: maxBlast, systemUnits: n } },
       coupling: { key: "coupling", value: mean(cbo.map((v) => soft(v, Half.cbo))), inputs: { meanCbo: mean(cbo), maxCbo: cbo.length ? Math.max(...cbo) : null, types: cbo.length } },
@@ -186,7 +188,7 @@ export function analyse(run: AnalysisRun): Analysis {
       const list = ScoreComponents[key].map((c) => components[c]);
       return { key, value: mean(list.map((c) => c.value)), components: list };
     });
-    const zone: Zone | null = A === null || I === null || D === null || D < ZoneDistance ? null : A + I < 1 ? "pain" : A + I > 1 ? "uselessness" : null;
+    const zone: Zone | null = !mainSeqApplies || A === null || I === null || D === null || D < ZoneDistance ? null : A + I < 1 ? "pain" : A + I > 1 ? "uselessness" : null;
     return {
       id: m.id, name: m.name, loc: m.loc,
       ca: metric(m, "ca"), ce: metric(m, "ce"), instability: I, abstractness: A, distance: D, zone,

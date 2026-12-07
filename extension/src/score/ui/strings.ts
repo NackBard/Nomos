@@ -118,6 +118,10 @@ export function scoreStrings(t: Translate) {
       omitted: t.template("{0} less visible {0|unit is|units are|units are} not drawn"),
     },
     onGraph: t.template("On graph"),
+    tabs: {
+      overview: t.template("Overview"),
+      analytics: t.template("Graph analytics"),
+    },
     showMore: t.template("Show {0} more"),
     showLess: t.template("Show less"),
     yes: t.template("yes"),

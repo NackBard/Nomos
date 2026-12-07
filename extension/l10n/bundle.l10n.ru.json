@@ -406,5 +406,17 @@
   "The language model returned an error: {0}": "Языковая модель вернула ошибку: {0}",
   "the whole analyzed root": "вся проанализированная папка",
   "Unexpected error: {0}": "Непредвиденная ошибка: {0}",
-  "What should the agent look at?": "Что смотреть помощнику?"
+  "What should the agent look at?": "Что смотреть помощнику?",
+  "Overview": "Обзор",
+  "Graph analytics": "Аналитика графа",
+  "Notable only": "Только заметные",
+  "Functions and types with higher complexity or coupling.": "Функции и типы с повышенной сложностью или связностью.",
+  "All functions and types": "Все функции и типы",
+  "Metrics above every function and type.": "Метрики над каждой функцией и типом.",
+  "Hidden": "Скрыты",
+  "No CodeLens above the code.": "Не показывать CodeLens над кодом.",
+  "Open in Nomos Score": "Открыть в Nomos Score",
+  "High + medium": "Высокая + средняя",
+  "Git changes": "Изменения Git",
+  "Info ({0})": "Инфо ({0})"
 }

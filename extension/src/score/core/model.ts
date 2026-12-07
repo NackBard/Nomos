@@ -4,7 +4,7 @@
 export type Metrics = Record<string, number | null | undefined>;
 export interface Place { file: string; startLine: number; endLine?: number }
 export interface Entity { id: string; name: string; module: string; kind?: string; isAbstract?: boolean; type?: string; location?: Place; metrics: Metrics }
-export interface Module { id: string; name: string; files: string[]; loc: number; metrics: Metrics }
+export interface Module { id: string; name: string; files: string[]; loc: number; metrics: Metrics; activeParadigms?: string[] }
 export interface Dependency { from: string; to: string; kind: string; phase?: string; external?: boolean; count?: number }
 export interface Cycle { level: "type" | "module"; members: string[] }
 export interface HealthCategory { category: string; score?: number }

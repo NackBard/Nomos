@@ -322,8 +322,21 @@
           "description": "%config.analyzeOnSave%"
         },
         "nomos.codeLens": {
-          "type": "boolean",
-          "default": true,
+          "type": [
+            "string",
+            "boolean"
+          ],
+          "enum": [
+            "notable",
+            "all",
+            "off"
+          ],
+          "enumDescriptions": [
+            "%config.codeLens.notable%",
+            "%config.codeLens.all%",
+            "%config.codeLens.off%"
+          ],
+          "default": "notable",
           "description": "%config.codeLens%"
         },
         "nomos.diagnostics": {
@@ -342,6 +355,11 @@
           ],
           "default": "hint",
           "description": "%config.diagnostics%"
+        },
+        "nomos.diagnostics.includeInfo": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.diagnostics.includeInfo%"
         },
         "nomos.practices": {
           "type": [

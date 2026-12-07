@@ -15,7 +15,7 @@ import type { Translate } from "./core/l10n";
 import { PracticesFileName, choiceToStore, describePractices, practiceText, readPractices, unchosenPractices } from "./core/practices";
 import { WorkspaceFileName, analyze, readWorkspace, writePractices } from "./core/runner";
 import type { Manifest } from "./core/runner";
-import { confidenceText, fileContext, findModuleTarget, lensesFor } from "./core/views";
+import { confidenceText, fileContext, findModuleTarget, lensesFor, resolveCodeLensMode } from "./core/views";
 import type { FindingsFilter, FindingsGroupBy, RevealTarget } from "./core/views";
 import { exportClassDiagram } from "./ui/exportDiagram";
 import type { DiagramTarget } from "./ui/exportDiagram";
@@ -100,19 +100,27 @@ class MetricLens implements vscode.CodeLensProvider {
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this.changed.event;
 
-  constructor(private readonly runs: () => AnalysisRun[]) {}
+  constructor(private readonly runs: () => AnalysisRun[], private readonly t: Translate) {}
 
   refresh(): void {
     this.changed.fire();
   }
 
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
-    if (!vscode.workspace.getConfiguration("nomos").get<boolean>("codeLens", true)) return [];
+    const mode = resolveCodeLensMode(vscode.workspace.getConfiguration("nomos").get("codeLens", "notable"));
+    if (mode === "off") return [];
+    const t = this.t;
+    const tooltip = t("Open in Nomos Score");
     return this.runs().flatMap((run) => {
       const file = path.relative(run.root, document.uri.fsPath).replaceAll("\\", "/");
-      return lensesFor(run.facts, file).map((lens) => {
+      return lensesFor(run.facts, file, mode).map((lens) => {
         const line = Math.min(lens.line - 1, document.lineCount - 1);
-        return new vscode.CodeLens(new vscode.Range(line, 0, line, 0), { title: lens.text, command: "" });
+        return new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
+          title: lens.text,
+          tooltip,
+          command: "nomos.inspectScore",
+          arguments: [{ language: run.language, root: run.root, role: "type", id: lens.entityId }],
+        });
       });
     });
   }
@@ -139,7 +147,8 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   const paradigms = new ParadigmsTree();
   let groupBy: FindingsGroupBy = "module";
   let findingsFilter: FindingsFilter = {};
-  const lenses = new MetricLens(() => runs);
+  const t = interfaceTranslator();
+  const lenses = new MetricLens(() => runs, t);
   const sidebar = new SidebarViewProvider(context.extensionUri, localeOf(vscode.env.language), {
     onAnalyze: () => { void vscode.commands.executeCommand("nomos.analyze"); },
     onAnalyzeChanged: () => { void vscode.commands.executeCommand("nomos.analyzeChanged"); },
@@ -159,7 +168,6 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   let missingIds = new Set<string>();
   /** Whether an analysis has run, so that a change of extensions before it starts nothing. */
   let analyzed = false;
-  const t = interfaceTranslator();
   const scorePanel = new ScorePanel({
     extensionUri: context.extensionUri,
     locale: localeOf(vscode.env.language),
@@ -304,9 +312,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   /** Findings in the editor; the setting only changes how they look, so a change needs no new analysis. */
   function showDiagnostics(): void {
     diagnostics.clear();
+    const includeInfo = vscode.workspace.getConfiguration("nomos").get<boolean>("diagnostics.includeInfo", false);
     const byFile = new Map<string, vscode.Diagnostic[]>();
     for (const run of runs) {
       for (const finding of run.findings) {
+        if (!includeInfo && finding.severity === "info") continue;
         const severity = diagnosticSeverity(finding);
         if (severity === undefined) return;
         const uri = vscode.Uri.file(path.join(run.root, finding.file));

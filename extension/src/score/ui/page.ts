@@ -68,6 +68,10 @@ export function scorePage(nonce: string, script: string, locale: Locale): string
   .part { font-size: 12px; }
   .part .row { display: flex; justify-content: space-between; gap: 8px; }
   .part .detail { color: var(--ink-2); font-size: 11px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  .tab { background: transparent; color: var(--ink-2); border: 1px solid transparent; border-radius: 6px; padding: 5px 12px; font-weight: 500; cursor: pointer; }
+  .tab:hover { color: var(--ink); background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent); filter: none; }
+  .tab.active { color: var(--ink); background: var(--card); border-color: var(--line); box-shadow: inset 0 -2px 0 var(--series-1); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 12px; align-items: start; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
   .card.wide { grid-column: 1 / -1; }
