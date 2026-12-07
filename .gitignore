@@ -47,6 +47,8 @@ Thumbs.db
 
 analyzers/go/bin/
 ci/node_modules/
+ci/dist/
+ci/contracts/
 
 # Kotlin (analyzers/kotlin): jars from Maven Central (run.mjs --fetch) and what run.mjs builds
 analyzers/kotlin/lib/

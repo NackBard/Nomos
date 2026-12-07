@@ -1,14 +1,38 @@
 {
   "name": "nomos-ci",
-  "version": "0.1.4",
-  "private": true,
+  "version": "0.2.0",
   "type": "module",
-  "description": "Runs Nomos analyzers without an IDE: facts, SARIF, reports, comparison with a baseline.",
+  "license": "MIT",
+  "description": "Runs Nomos analyzers without an IDE: auto-discovers languages, writes facts, SARIF, reports, architectural score deltas and PR comments.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/honestarchitector/Nomos.git",
+    "directory": "ci"
+  },
+  "keywords": [
+    "nomos",
+    "static-analysis",
+    "architecture",
+    "sarif",
+    "metrics",
+    "ci"
+  ],
+  "bin": {
+    "nomos-ci": "./dist/cli.js"
+  },
+  "files": [
+    "dist/**",
+    "contracts/*.schema.json",
+    "l10n/*.json",
+    "packs.json",
+    "rules.json"
+  ],
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
     "start": "node src/cli.ts",
+    "build": "node scripts/build.mjs",
     "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },

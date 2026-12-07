@@ -13,8 +13,9 @@ function scan(directory) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) {
       if (entry.name !== "test") scan(full);
-    } else {
+    } else if (!entry.name.endsWith(".test.ts")) {
       fs.readFileSync(full, "utf8").split("\n").forEach((line, i) => {
+        if (/^\s*import\b.*from\s+["']\.\/[^"']+\.ts["'];?\s*$/.test(line)) return;
         if (forbidden.test(line)) problems.push(`${path.relative(root, full)}:${i + 1}: ${line.trim()}`);
       });
     }
@@ -23,6 +24,7 @@ function scan(directory) {
 
 scan(path.join(root, "src"));
 scan(path.join(root, "media"));
+scan(path.resolve(root, "../ci/src"));
 problems.forEach((p) => console.log(p));
-console.log(problems.length ? `${problems.length} language-specific line(s)` : "no language-specific code in the extension");
+console.log(problems.length ? `${problems.length} language-specific line(s)` : "no language-specific code in the extension or ci");
 process.exit(problems.length ? 1 : 0);

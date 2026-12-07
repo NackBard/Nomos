@@ -1,0 +1,80 @@
+name: Nomos Architectural Inspection
+description: Runs Nomos static analysis without nomos.json and posts an architectural delta comment on pull requests (no blocking verdicts, D-021).
+branding:
+  icon: layers
+  color: blue
+
+inputs:
+  path:
+    description: Root directory of the project to inspect.
+    required: false
+    default: "."
+  workspace:
+    description: Optional path to a nomos.json file (if omitted, Nomos auto-discovers languages).
+    required: false
+    default: ""
+  out:
+    description: Output directory for facts, SARIF, reports and PR comment.
+    required: false
+    default: ".nomos"
+  locale:
+    description: Language for reports and PR comments ("en" or "ru").
+    required: false
+    default: "en"
+  base-ref:
+    description: Base git ref or SHA for PR architectural delta (defaults to the PR base commit when running on pull_request).
+    required: false
+    default: "${{ github.event.pull_request.base.sha || github.base_ref }}"
+  post-comment:
+    description: Create or update a PR comment with the architectural delta ("true" or "false").
+    required: false
+    default: "true"
+  analyzers-dir:
+    description: Optional local directory containing analyzers.json, unpacked packs or .vsix files (skips GitHub Releases download).
+    required: false
+    default: ""
+  release:
+    description: GitHub release tag to download language packs from (e.g. "v0.2.0" or "latest").
+    required: false
+    default: "latest"
+  token:
+    description: GitHub token used for downloading packs and posting PR comments.
+    required: false
+    default: "${{ github.token }}"
+
+outputs:
+  report-dir:
+    description: Directory containing facts, SARIF, HTML/Markdown reports and summary.json.
+    value: ${{ steps.run.outputs.report-dir }}
+  comment-path:
+    description: Path to the generated pr-comment.md file.
+    value: ${{ steps.run.outputs.comment-path }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22.18
+
+    - name: Install nomos-ci dependencies
+      shell: bash
+      run: |
+        if [ ! -d "${{ github.action_path }}/ci/node_modules" ]; then
+          npm --prefix "${{ github.action_path }}/ci" ci --omit=dev
+        fi
+
+    - name: Run Nomos analysis
+      id: run
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_WORKSPACE: ${{ inputs.workspace }}
+        INPUT_OUT: ${{ inputs.out }}
+        INPUT_LOCALE: ${{ inputs.locale }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_POST_COMMENT: ${{ inputs.post-comment }}
+        INPUT_ANALYZERS_DIR: ${{ inputs.analyzers-dir }}
+        INPUT_RELEASE: ${{ inputs.release }}
+        INPUT_TOKEN: ${{ inputs.token }}
+      run: node "${{ github.action_path }}/ci/src/github-pr.ts"

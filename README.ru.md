@@ -82,6 +82,25 @@ npm run all
 
 Подробнее о harness и его командах — [conformance/README.ru.md](conformance/README.ru.md).
 
+## GitHub Action и CI (`nomos-ci`)
+
+Комментарий с архитектурной дельтой в pull request (дельта Score, новые/исчезнувшие циклы модулей, новые узлы с высоким охватом правок и новые находки высокой уверенности — без блокирующих вердиктов):
+
+```yaml
+- uses: honestarchitector/Nomos@v0.2.0
+  with:
+    locale: ru # или en
+```
+
+Или запуск CLI локально без `nomos.json`:
+
+```powershell
+cd ci
+npm install
+npm run build
+node dist/cli.js --root <папка-проекта> --download-packs --out .nomos --locale ru
+```
+
 ## Протокол анализатора
 
 ```

@@ -84,6 +84,25 @@ npm run all
 
 More on the harness and its commands is in [conformance/README.md](conformance/README.md).
 
+## GitHub Action & CI (`nomos-ci`)
+
+Add architectural delta comments to pull requests (Score delta, new/gone module cycles, new blast-radius hubs, new high-confidence findings — no blocking verdicts):
+
+```yaml
+- uses: honestarchitector/Nomos@v0.2.0
+  with:
+    locale: en # or ru
+```
+
+Or run the CLI locally without `nomos.json`:
+
+```powershell
+cd ci
+npm install
+npm run build
+node dist/cli.js --root <project-dir> --download-packs --out .nomos --locale en
+```
+
 ## Analyzer protocol
 
 ```

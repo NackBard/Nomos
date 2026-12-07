@@ -1,12 +1,15 @@
-// Runs every analyzer of a workspace file, as the extension does but without an IDE. Findings never change the
-// outcome (D-021): only a run that could not produce a result is an error.
+// Runs every analyzer of a workspace (with or without nomos.json, D-046, D-074) without an IDE. Findings never change
+// the outcome (D-021): only a run that could not produce a result is an error.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Ajv2020 } from "ajv/dist/2020.js";
 
-const contracts = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../contracts");
+const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const contracts = fs.existsSync(path.join(packageRoot, "contracts"))
+  ? path.join(packageRoot, "contracts")
+  : path.resolve(packageRoot, "../contracts");
 
 export interface AnalyzerEntry {
   language: string;
@@ -33,39 +36,81 @@ function validator(name: string): (document: unknown) => string | undefined {
   return (document) => (validate(document) ? undefined : `${name}: ${ajv.errorsText(validate.errors)}`);
 }
 
-/** Runs the analyzers of the workspace file and writes <language>.facts.json and <language>.sarif to the output folder. */
-export function runWorkspace(workspaceFile: string, outDir: string): { runs: Run[]; failures: RunFailure[] } {
+export function readWorkspaceConfig(workspaceFile: string): { root: string; exclude: string[]; analyzers: AnalyzerEntry[]; folder: string; path: string } {
   const workspacePath = path.resolve(workspaceFile);
   const folder = path.dirname(workspacePath);
   const workspace = JSON.parse(fs.readFileSync(workspacePath, "utf8"));
   const problem = validator("nomos")(workspace);
   if (problem) throw new Error(`${workspaceFile}: ${problem}`);
-  const root = path.resolve(folder, workspace.root ?? ".");
+  return {
+    root: path.resolve(folder, workspace.root ?? "."),
+    exclude: Array.isArray(workspace.exclude) ? workspace.exclude : [],
+    analyzers: Array.isArray(workspace.analyzers) ? (workspace.analyzers as AnalyzerEntry[]) : [],
+    folder,
+    path: workspacePath,
+  };
+}
+
+/** Runs the given analyzers over `root` and writes <language>.facts.json and <language>.sarif to `outDir`. */
+export function runAnalyzers(
+  root: string,
+  analyzers: AnalyzerEntry[],
+  outDir: string,
+  options: { configFile?: string; baseFolder?: string } = {},
+): { runs: Run[]; failures: RunFailure[] } {
   const checkFacts = validator("facts");
-  fs.mkdirSync(outDir, { recursive: true });
+  const resolvedRoot = path.resolve(root);
+  const resolvedOut = path.resolve(outDir);
+  const baseFolder = options.baseFolder ? path.resolve(options.baseFolder) : resolvedRoot;
+  fs.mkdirSync(resolvedOut, { recursive: true });
 
   const runs: Run[] = [];
   const failures: RunFailure[] = [];
-  for (const analyzer of workspace.analyzers as AnalyzerEntry[]) {
-    const cwd = path.resolve(folder, analyzer.cwd ?? ".");
-    const sarifFile = path.resolve(outDir, `${analyzer.language}.sarif`);
+  for (const analyzer of analyzers) {
+    const cwd = analyzer.cwd ? path.resolve(baseFolder, analyzer.cwd) : resolvedRoot;
+    const sarifFile = path.resolve(resolvedOut, `${analyzer.language}.sarif`);
     // Relative, because the path is echoed in facts and facts carry no absolute paths.
     const sarifArgument = path.relative(cwd, sarifFile).replaceAll("\\", "/");
-    const result = spawnSync(analyzer.command[0], [...analyzer.command.slice(1), "analyze", "--root", root, "--config", workspacePath, "--sarif", sarifArgument], {
-      cwd, encoding: "utf8", maxBuffer: 1024 * 1024 * 1024, env: { ...process.env, ...analyzer.env }, timeout: (analyzer.timeoutSeconds ?? 300) * 1000,
+    const args = [
+      ...analyzer.command.slice(1),
+      "analyze",
+      "--root",
+      resolvedRoot,
+      ...(options.configFile && fs.existsSync(options.configFile) ? ["--config", path.resolve(options.configFile)] : []),
+      "--sarif",
+      sarifArgument,
+    ];
+    const result = spawnSync(analyzer.command[0], args, {
+      cwd,
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024 * 1024,
+      env: { ...process.env, ...analyzer.env },
+      timeout: (analyzer.timeoutSeconds ?? 300) * 1000,
     });
     if (result.error || (result.status !== 0 && result.status !== 4)) {
       failures.push({ language: analyzer.language, message: result.error?.message ?? `exit code ${result.status}: ${(result.stderr ?? "").trim().split("\n")[0]}` });
       continue;
     }
-    const facts = JSON.parse(result.stdout);
+    let facts: any;
+    try {
+      facts = JSON.parse(result.stdout);
+    } catch (e) {
+      failures.push({ language: analyzer.language, message: `invalid facts JSON: ${e instanceof Error ? e.message : String(e)}` });
+      continue;
+    }
     const invalid = checkFacts(facts);
     if (invalid) {
       failures.push({ language: analyzer.language, message: invalid });
       continue;
     }
-    fs.writeFileSync(path.join(outDir, `${analyzer.language}.facts.json`), result.stdout);
+    fs.writeFileSync(path.join(resolvedOut, `${analyzer.language}.facts.json`), result.stdout);
     runs.push({ language: analyzer.language, facts, sarif: JSON.parse(fs.readFileSync(sarifFile, "utf8")), partial: result.status === 4 });
   }
   return { runs, failures };
+}
+
+/** Runs the analyzers of the workspace file and writes <language>.facts.json and <language>.sarif to the output folder. */
+export function runWorkspace(workspaceFile: string, outDir: string): { runs: Run[]; failures: RunFailure[] } {
+  const ws = readWorkspaceConfig(workspaceFile);
+  return runAnalyzers(ws.root, ws.analyzers, outDir, { configFile: ws.path, baseFolder: ws.folder });
 }
