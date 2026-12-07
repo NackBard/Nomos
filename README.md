@@ -14,10 +14,8 @@ Every result is a heuristic. Each finding states how confident it is and why it 
 
 | Extension | What it does |
 |---|---|
-| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | The core: findings, metrics above the code, the dependency graph, class diagrams, paradigms; English and Russian interface |
+| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | The core: Inspector, metrics above code, dependency graph, UML class diagrams, Score dashboards, built-in AI chat participants (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) and MCP server; English and Russian interface |
 | **Nomos: C#**, **Go**, **TypeScript and JavaScript**, **Python**, **Java**, **Kotlin**, **Ruby** | Language packs, one analyzer per language. The core offers the pack your project needs |
-| [**Nomos Score**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos-score) | Scores from 0 to 100 with what each is made of, and dashboards of the system and of each module |
-| [**Nomos Agents**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos-agents) (preview) | AI agents that review paradigms, practices and the speed of functions; an MCP server over the analysis |
 
 <table>
 <tr>
@@ -30,13 +28,13 @@ Every result is a heuristic. Each finding states how confident it is and why it 
 
 Nomos ships in three parts (D-056, D-062):
 
-- **The core**, the VS Code extension in `extension/`: the tree, the graph, the class diagram, findings, settings, localization. It knows no language.
+- **The core**, the VS Code extension in `extension/`: the Inspector, dependency graph, UML class diagram, Score dashboards (D-072), built-in AI assistants and MCP server (D-073), findings, settings, localization. It knows no language.
 - **The rule catalog**, `rules.json` and `practices.json`, built from `spec/`. It ships inside the core.
 - **Language analyzers**, `analyzers/<language>/`, each built on the language's own tools. They ship as separate packs: `nomos-csharp`, `nomos-go`, `nomos-typescript` (TypeScript and JavaScript), `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`.
 
 The shared `contracts/` (data formats), `spec/` (formulas, rules, paradigms) and `conformance/` (reference cases every analyzer passes) are one law for all languages.
 
-Next to them are `score/` (Nomos Score, D-065), `agents/` (Nomos Agents and the MCP server, D-063) and `ci/` (`nomos-ci` for pipelines).
+Next to them is `ci/` (`nomos-ci` for pipelines).
 
 ### Documentation
 

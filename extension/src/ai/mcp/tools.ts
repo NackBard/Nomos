@@ -9,6 +9,8 @@ import type { FunctionEntity, Scope, Snapshot, TypeEntity } from "../core/model"
 import type { Locale } from "../core/prompts";
 import { allFunctions, changedFunctions, lastLine, ordinal, performanceCandidates, timeEstimate } from "../core/select";
 import { diffSnapshot } from "../core/snapshot";
+import type { AnalysisRun as ScoreRun } from "../../score/core/model";
+import { analyse as analyseScore, hubs as scoreHubs } from "../../score/core/score";
 
 export interface ToolDefinition { name: string; description: string; inputSchema: Record<string, unknown> }
 export interface PromptDefinition { name: string; description: string; arguments: { name: string; description: string; required?: boolean }[] }
@@ -118,6 +120,19 @@ export const tools: ToolDefinition[] = [
     inputSchema: { type: "object", properties: { scope: scopeProperty, base: baseProperty, limit: limitProperty }, additionalProperties: false },
   },
   {
+    name: "nomos_score",
+    description: "Architectural scores (stability, extensibility, conformance, maintainability, scalability), top score losses with module/component breakdown, and blast-radius hubs (spec/score.md; statistics, not verdicts).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        language: { type: "string", description: "Filter by language; all when absent" },
+        module: { type: "string", description: "Module id for detailed component breakdown; system summary when absent" },
+        limit: limitProperty,
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: "nomos_source",
     description: "Lines of a source file under the analyzed root, numbered.",
     inputSchema: { type: "object", properties: { file: fileProperty, startLine: { type: "integer", minimum: 1 }, endLine: { type: "integer", minimum: 1 } }, required: ["file"], additionalProperties: false },
@@ -141,6 +156,7 @@ export const resources: ResourceDefinition[] = [
   { uri: "nomos://findings", name: "Nomos Findings", description: "Heuristic findings of the last analysis with confidence and explanations.", mimeType: "application/json" },
   { uri: "nomos://cycles", name: "Nomos Cycles", description: "Module and type dependency cycles of the last analysis.", mimeType: "application/json" },
   { uri: "nomos://diff", name: "Nomos Diff", description: "Delta between the current and previous Nomos analysis.", mimeType: "application/json" },
+  { uri: "nomos://score", name: "Nomos Score", description: "Architectural scores, scalability, top score losses and blast-radius hubs.", mimeType: "application/json" },
 ];
 
 export class ToolInputError extends Error {}
@@ -165,6 +181,37 @@ function scopeOf(value: Args, fallback: Scope): Scope {
 }
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
+
+const round1 = (value: number | null | undefined): number | null => (typeof value === "number" && Number.isFinite(value) ? Math.round(value * 10) / 10 : null);
+
+function toScoreRun(root: string, run: Snapshot["runs"][number]): ScoreRun {
+  return {
+    language: run.language,
+    root,
+    facts: {
+      analyzer: run.facts.analyzer,
+      files: run.facts.files,
+      modules: run.facts.modules,
+      types: run.facts.types,
+      functions: run.facts.functions,
+      dependencies: run.facts.dependencies ?? [],
+      cycles: (run.facts.cycles ?? []).map((c) => ({ level: c.level === "module" ? "module" : "type", members: c.members ?? c.nodes ?? [] })),
+      health: run.facts.health,
+    },
+    findings: run.findings.map((f) => ({
+      ruleId: f.ruleId,
+      category: f.category,
+      severity: f.severity ?? (f.level === "error" ? "critical" : f.level === "warning" ? "major" : "minor"),
+      confidence: f.confidence,
+      message: f.message,
+      file: f.file,
+      startLine: f.startLine,
+      endLine: f.endLine,
+      module: f.module,
+      entity: f.entity,
+    })),
+  };
+}
 
 function functionSummary(language: string, fn: FunctionEntity) {
   return { language, id: fn.id, name: fn.name, kind: fn.kind ?? "function", file: fn.location.file, startLine: fn.location.startLine, endLine: lastLine(fn.location, fn.metrics.lines), timeEstimate: timeEstimate(fn), metrics: fn.metrics };
@@ -333,7 +380,10 @@ export function callTool(name: string, args: Args, snapshot: () => Snapshot): st
         .filter((run) => !language || run.language === language)
         .flatMap((run) => (run.facts.cycles ?? [])
           .filter((c) => !level || c.level === level)
-          .map((c) => ({ language: run.language, level: c.level, size: c.nodes.length, nodes: c.nodes })))
+          .map((c) => {
+            const nodes = c.members ?? c.nodes ?? [];
+            return { language: run.language, level: c.level, size: nodes.length, nodes };
+          }))
         .sort((a, b) => b.size - a.size || ordinal(a.language, b.language) || ordinal(a.nodes[0] ?? "", b.nodes[0] ?? ""));
       return json({ total: cycles.length, cycles });
     }
@@ -392,6 +442,70 @@ export function callTool(name: string, args: Args, snapshot: () => Snapshot): st
         functions: found.slice(0, limit).map((sel) => ({ ...functionSummary(sel.language, sel.fn), findings: sel.findings.map((f) => `${f.ruleId}: ${f.message}`) })),
       });
     }
+    case "nomos_score": {
+      const language = text(args, "language");
+      const moduleId = text(args, "module");
+      const limit = count(args, "limit", 15);
+      const s = snapshot();
+      const languages = s.runs
+        .filter((run) => !language || run.language === language)
+        .map((run) => {
+          const analysis = analyseScore(toScoreRun(s.root, run));
+          const n = analysis.graph.ids.length;
+          const hubList = scoreHubs(analysis).slice(0, limit).map((u) => ({
+            id: analysis.graph.ids[u.index],
+            name: analysis.graph.names[u.index] ?? analysis.graph.ids[u.index],
+            module: analysis.graph.modules[u.index] ?? "",
+            kind: analysis.graph.isType[u.index] ? "type" : "function",
+            ...(analysis.graph.files[u.index] ? { file: analysis.graph.files[u.index], line: analysis.graph.lines[u.index] } : {}),
+            blastRadius: u.blastRadius,
+            share: n > 1 ? Math.round((u.blastRadius / (n - 1)) * 1000) / 1000 : 0,
+            fanOut: u.fanOut,
+            inCycle: u.inCycle,
+          }));
+          const losses = analysis.losses
+            .filter((l) => !moduleId || l.module === moduleId)
+            .slice(0, limit)
+            .map((l) => ({ module: l.module, score: l.score, component: l.component, value: round1(l.value), lost: round1(l.lost), inputs: l.inputs }));
+          const modules = moduleId
+            ? analysis.modules.filter((m) => m.id === moduleId).map((m) => ({
+              id: m.id, loc: m.loc, overall: round1(m.overall), zone: m.zone, inModuleCycle: m.inModuleCycle,
+              ca: m.ca, ce: m.ce, instability: round1(m.instability), abstractness: round1(m.abstractness), distance: round1(m.distance),
+              scores: m.scores.map((sc) => ({ key: sc.key, value: round1(sc.value), components: sc.components.map((c) => ({ key: c.key, value: round1(c.value), inputs: c.inputs })) })),
+            }))
+            : [...analysis.modules]
+              .sort((a, b) => (a.overall ?? Infinity) - (b.overall ?? Infinity) || ordinal(a.id, b.id))
+              .slice(0, limit)
+              .map((m) => ({
+                id: m.id, loc: m.loc, overall: round1(m.overall), zone: m.zone, inModuleCycle: m.inModuleCycle,
+                scores: Object.fromEntries(m.scores.map((sc) => [sc.key, round1(sc.value)])),
+              }));
+          return {
+            language: run.language,
+            system: {
+              overall: round1(analysis.system.overall),
+              loc: analysis.system.loc,
+              scores: Object.fromEntries(analysis.system.scores.map((sc) => [sc.key, round1(sc.value)])),
+            },
+            scalability: {
+              value: round1(analysis.scalability.value),
+              propagation: round1(analysis.scalability.propagation),
+              core: round1(analysis.scalability.core),
+              decomposability: round1(analysis.scalability.decomposability),
+              propagationCost: analysis.scalability.propagationCost === null ? null : Math.round(analysis.scalability.propagationCost * 1000) / 1000,
+              largestCycle: analysis.scalability.largestCycle,
+              criticalShare: analysis.scalability.criticalShare === null ? null : Math.round(analysis.scalability.criticalShare * 1000) / 1000,
+            },
+            topLosses: losses,
+            hubs: hubList,
+            modules,
+          };
+        });
+      return json({
+        note: "Scores and decompositions from spec/score.md — statistics for navigation, not verdicts (D-021).",
+        languages,
+      });
+    }
     case "nomos_source": {
       const file = text(args, "file");
       if (!file) throw new ToolInputError("file is required");
@@ -419,6 +533,7 @@ export function readResource(uri: string, snapshot: () => Snapshot): { uri: stri
     "nomos://findings": "nomos_findings",
     "nomos://cycles": "nomos_cycles",
     "nomos://diff": "nomos_diff",
+    "nomos://score": "nomos_score",
   };
   const tool = map[uri];
   if (!tool) throw new ToolInputError(`unknown resource ${uri}`);

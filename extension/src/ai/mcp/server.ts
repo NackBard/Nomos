@@ -16,12 +16,15 @@ import { ToolInputError, callTool, getPrompt, prompts, readResource, resources, 
 
 const SupportedVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const ServerVersion = (() => {
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8"));
-    return typeof pkg.version === "string" ? pkg.version : "0.1.0";
-  } catch {
-    return "0.1.0";
+  for (const rel of [path.resolve(__dirname, "..", "..", "package.json"), path.resolve(__dirname, "..", "..", "..", "package.json")]) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(rel, "utf8"));
+      if (typeof pkg.version === "string") return pkg.version;
+    } catch {
+      // try next path
+    }
   }
+  return "0.1.0";
 })();
 
 interface Options { snapshot: string; root?: string; locale: Locale }

@@ -14,10 +14,8 @@
 
 | Расширение | Что делает |
 |---|---|
-| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | Ядро: находки, метрики над кодом, граф зависимостей, диаграммы классов, парадигмы, русский интерфейс |
+| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | Ядро: Инспектор, метрики над кодом, граф зависимостей, UML-диаграммы классов, панели Score, встроенные ИИ-помощники (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) и MCP-сервер; русский и английский интерфейс |
 | **Nomos: C#**, **Go**, **TypeScript and JavaScript**, **Python**, **Java**, **Kotlin**, **Ruby** | Языковые пакеты: по анализатору на язык. Ядро само предложит нужный пакет |
-| [**Nomos Score**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos-score) | Баллы от 0 до 100 с разбором и панели системы и модуля |
-| [**Nomos Agents**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos-agents) (preview) | ИИ-агенты проверки парадигм и практик и скорости функций, MCP-сервер |
 
 <table>
 <tr>
@@ -30,13 +28,13 @@
 
 Поставка тремя частями (D-056, D-062):
 
-- **Ядро** — расширение VS Code в `extension/`: дерево, граф, диаграмма классов, находки, настройки, русский интерфейс. Языков не знает.
+- **Ядро** — расширение VS Code в `extension/`: Инспектор, граф зависимостей, диаграмма классов, панели Score (D-072), встроенные ИИ-помощники и MCP-сервер (D-073), находки, настройки, русский интерфейс. Языков не знает.
 - **Каталог правил** — `rules.json` и `practices.json`, собираются из `spec/`. Едут в составе ядра.
 - **Языковые анализаторы** — `analyzers/<язык>/`, каждый на родных инструментах языка. Поставляются отдельными пакетами: `nomos-csharp`, `nomos-go`, `nomos-typescript` (TypeScript и JavaScript), `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`.
 
 Общие `contracts/` (форматы данных), `spec/` (формулы, правила, парадигмы) и `conformance/` (эталонные случаи, которые проходит каждый анализатор) — один закон для всех языков.
 
-Рядом — `score/` (Nomos Score, D-065), `agents/` (Nomos Agents и MCP-сервер, D-063) и `ci/` (`nomos-ci` для конвейеров).
+Рядом — `ci/` (`nomos-ci` для конвейеров).
 
 ### Документация
 

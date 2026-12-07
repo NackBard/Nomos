@@ -27,5 +27,21 @@
   "config.practices": "Practices whose rules run in a folder without `nomos.json` (ids from **Nomos: Choose Practices**). `null` runs every practice. Metrics are shown either way. In a folder with `nomos.json`, its `practices` field decides.",
   "config.graph.direction": "Reading direction of the dependency graph, from entry points to base dependencies.",
   "config.graph.direction.topDown": "Entry points at the top, dependencies downward.",
-  "config.graph.direction.leftRight": "Entry points on the left, dependencies to the right."
+  "config.graph.direction.leftRight": "Entry points on the left, dependencies to the right.",
+  "participant.review": "Reviews code for agreement with its paradigms and with practices and approaches",
+  "participant.performance": "Estimates the speed of functions and proposes optimizations",
+  "participant.architecture": "Inspects dependency cycles, module stability, coupling and decomposition",
+  "participant.command.changes": "Only the code changed against git",
+  "participant.command.all": "All analyzed code",
+  "command.ai.review": "AI: Review Paradigms and Practices",
+  "command.ai.performance": "AI: Speed of Functions",
+  "command.ai.architecture": "AI: Architecture and Dependencies",
+  "config.ai.scope.changes": "Only the code changed against git: the branch since the default branch, uncommitted and new files.",
+  "config.ai.scope.all": "All analyzed code.",
+  "config.ai.review.scope": "What the review assistant looks at when the chat command does not say.",
+  "config.ai.performance.scope": "What the performance assistant looks at when the chat command does not say.",
+  "config.ai.architecture.scope": "What the architecture assistant looks at when the chat command does not say.",
+  "config.ai.base": "Commit or branch to compare the changed code with. Empty: the merge base with the default branch.",
+  "config.ai.contextCharacters": "Largest size of the context sent to the model, in characters. Functions that do not fit are named in the answer.",
+  "config.ai.modelFamily": "Model family for AI commands, for example gpt-4o or claude-sonnet-4. Empty: the first available model. In the chat the chosen model is used."
 }

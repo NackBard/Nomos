@@ -1,4 +1,4 @@
-// A model that answers an agent: the language model API of VS Code, or the Anthropic API with the person's key (D-063).
+// A model that answers an agent through the language model API of VS Code (D-063, D-073).
 
 export interface Cancellation { readonly isCancellationRequested: boolean; onCancellationRequested(listener: () => void): { dispose(): void } }
 

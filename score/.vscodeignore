@@ -1,9 +1,0 @@
-src/**
-out/test/**
-tsconfig.json
-**/*.map
-*.vsix
-dist/**
-AGENTS.md
-GEMINI.md
-scripts/**

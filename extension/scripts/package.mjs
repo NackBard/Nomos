@@ -235,9 +235,9 @@ if (!process.argv.includes("--bundle-only")) {
 
   // The license of the repository goes into the core as a copy that git ignores; each pack gets its own below.
   fs.copyFileSync(path.join(repository, "LICENSE"), path.join(extension, "LICENSE"));
-  // The core is the same on every platform: it carries no analyzer.
+  // The core is the same on every platform: it carries no analyzer and ships esbuild bundles (D-073).
   if (!only || only.includes(core.name)) {
-    run(process.execPath, [vsce, "package", ...legal, "-o", path.join(out, `${core.name}-${core.version}.vsix`)], { cwd: extension, stdio: ["ignore", "inherit", "inherit"] });
+    run(process.execPath, [vsce, "package", ...legal, "--no-dependencies", "-o", path.join(out, `${core.name}-${core.version}.vsix`)], { cwd: extension, stdio: ["ignore", "inherit", "inherit"] });
   }
   for (const pack of packs.filter((p) => !only || only.includes(p.name))) {
     const folder = path.join(extension, "packs", pack.name);

@@ -23,8 +23,6 @@ function scan(directory) {
 
 scan(path.join(root, "src"));
 scan(path.join(root, "media"));
-// The agents extension reads the same contracts and must not know a language either (D-063).
-scan(path.join(root, "..", "agents", "src"));
 problems.forEach((p) => console.log(p));
 console.log(problems.length ? `${problems.length} language-specific line(s)` : "no language-specific code in the extension");
 process.exit(problems.length ? 1 : 0);

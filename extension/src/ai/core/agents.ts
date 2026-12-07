@@ -165,7 +165,7 @@ function architectureSection(snapshot: Snapshot, modules: Set<string> | undefine
   const cycles = snapshot.runs.flatMap((run) => (run.facts.cycles ?? []).map((c) => ({ language: run.language, ...c })));
   if (cycles.length) {
     lines.push("", "Dependency cycles:");
-    for (const c of cycles.slice(0, 40)) lines.push(`- [${c.language}/${c.level}] ${c.nodes.join(" -> ")}`);
+    for (const c of cycles.slice(0, 40)) lines.push(`- [${c.language}/${c.level}] ${(c.members ?? c.nodes ?? []).join(" -> ")}`);
     if (cycles.length > 40) lines.push(`(${cycles.length - 40} more cycles not listed)`);
   } else {
     lines.push("", "Dependency cycles: none.");

@@ -50,10 +50,11 @@ The gear on the side bar (**Nomos: Settings**) turns the metrics above the code 
 - **Analysis runs when you ask.** After the first run, Nomos analyzes again by itself only when you change the practices or the language packs. `nomos.analyzeOnSave` (off by default) runs it after each save.
 - **`nomos.json`** in the folder root replaces the defaults: which analyzers run and how, rule overrides, layers, paradigms.
 
-## More with Nomos
+## Built-in Score, AI Assistants & MCP
 
-- **[Nomos Score](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos-score)**: scores from 0 to 100 with what each is made of, and dashboards of the system and of each module.
-- **[Nomos Agents](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos-agents)** (preview): AI review of paradigms and practices, the speed of functions, and an MCP server over the analysis.
+- **Nomos Score**: scores from 0 to 100 with transparent formulas, key problems with direct jumps to code, propagation hubs, and module dashboards.
+- **AI Chat & Commands** (`@nomos-review`, `@nomos-perf`, `@nomos-arch`): powered by VS Code's built-in language model API (`vscode.lm`) — no extra SDK or API keys required.
+- **Built-in MCP Server**: automatically registered in VS Code (`nomos_overview`, `nomos_score`, `nomos_findings`, `nomos_dependencies`, `nomos_cycles`, `nomos_hotspots`, `nomos_diff`, `nomos_source` and more) so any MCP-capable coding agent can inspect your architecture.
 
 ## Good to know
 

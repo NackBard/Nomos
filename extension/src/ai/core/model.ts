@@ -22,14 +22,15 @@ export interface TypeEntity {
   name: string;
   module: string;
   kind?: string;
+  isAbstract?: boolean;
   location?: Place;
   metrics: Metrics;
   extends?: string[];
   implements?: string[];
   members?: TypeMember[];
 }
-export interface Dependency { from: string; to: string; kind: string; count?: number; external?: boolean }
-export interface Cycle { level: string; nodes: string[] }
+export interface Dependency { from: string; to: string; kind: string; phase?: string; count?: number; external?: boolean }
+export interface Cycle { level: string; members?: string[]; nodes?: string[] }
 export interface Evidence { paradigm: string; kind: string; count: number; description?: string; examples?: string[] }
 export interface Module { id: string; name: string; files: string[]; loc: number; metrics: Metrics; paradigmEvidence: Evidence[]; activeParadigms?: string[] }
 export interface SkippedRule { ruleId: string; module?: string; reason: string; message: string }
@@ -44,7 +45,7 @@ export interface Facts {
   dependencies?: Dependency[];
   cycles?: Cycle[];
   skippedRules: SkippedRule[];
-  health?: { score: number; explanation?: string[] };
+  health?: { score: number; explanation?: string[]; categories?: { category: string; score?: number }[] };
 }
 
 /** One SARIF result, flattened as the core extension flattens it. */
@@ -53,6 +54,7 @@ export interface Finding {
   ruleTitle: string;
   category: string;
   level: string;
+  severity?: string;
   confidence: string;
   message: string;
   explanation: string;

@@ -1,10 +1,12 @@
 src/**
 scripts/**
-out/test/**
+node_modules/**
+out/**
+!out/extension.js
+!out/mcp/server.js
 tsconfig.json
 **/*.map
 *.vsix
-out/e2e/**
 .vscode-test/**
 AGENTS.md
 GEMINI.md

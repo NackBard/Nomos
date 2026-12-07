@@ -4,12 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { buildRequest } from "../core/agents";
-import { GitError, changes, parseUnifiedDiff } from "../core/git";
-import type { Facts, Finding, Snapshot } from "../core/model";
-import { changedFunctions, performanceCandidates, allFunctions, timeEstimate } from "../core/select";
-import { flattenSarif, readSnapshot, writeSnapshot } from "../core/snapshot";
-import { handle } from "../mcp/server";
+import { buildRequest } from "../ai/core/agents";
+import { GitError, changes, parseUnifiedDiff } from "../ai/core/git";
+import type { Facts, Finding, Snapshot } from "../ai/core/model";
+import { changedFunctions, performanceCandidates, allFunctions, timeEstimate } from "../ai/core/select";
+import { flattenSarif, readSnapshot, writeSnapshot } from "../ai/core/snapshot";
+import { handle } from "../ai/mcp/server";
 
 function temp(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "nomos-agents-"));
@@ -175,10 +175,11 @@ test("the MCP server answers initialize, lists tools and prompts, and reports a 
   assert.equal(handle({ jsonrpc: "2.0", method: "notifications/initialized" }, options), undefined);
   const list = handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }, options) as any;
   assert.ok(list.result.tools.some((tool: any) => tool.name === "nomos_hotspots"));
+  assert.ok(list.result.tools.some((tool: any) => tool.name === "nomos_score"));
   const prompts = handle({ jsonrpc: "2.0", id: 3, method: "prompts/list" }, options) as any;
   assert.deepEqual(prompts.result.prompts.map((p: any) => p.name), ["review", "performance", "architecture"]);
   const resources = handle({ jsonrpc: "2.0", id: 6, method: "resources/list" }, options) as any;
-  assert.deepEqual(resources.result.resources.map((r: any) => r.uri), ["nomos://overview", "nomos://findings", "nomos://cycles", "nomos://diff"]);
+  assert.deepEqual(resources.result.resources.map((r: any) => r.uri), ["nomos://overview", "nomos://findings", "nomos://cycles", "nomos://diff", "nomos://score"]);
   assert.equal(init.result.serverInfo.version, "0.1.4");
   const call = handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "nomos_overview", arguments: {} } }, options) as any;
   assert.equal(call.result.isError, true);
@@ -193,7 +194,7 @@ test("the MCP server over stdio serves tools and the performance prompt from a s
   fs.writeFileSync(path.join(root, "src/a.x"), source);
   const dir = path.join(root, ".nomos");
   writeSnapshot(dir, snapshot(root));
-  const server = spawn(process.execPath, [path.join(__dirname, "..", "mcp", "server.js"), "--snapshot", dir], { stdio: ["pipe", "pipe", "inherit"] });
+  const server = spawn(process.execPath, [path.join(__dirname, "..", "ai", "mcp", "server.js"), "--snapshot", dir], { stdio: ["pipe", "pipe", "inherit"] });
   const answers: any[] = [];
   let buffer = "";
   const done = new Promise<void>((resolve) => server.stdout.on("data", (chunk: Buffer) => {
@@ -280,4 +281,20 @@ test("MCP architecture tools, diff, resources and architecture prompt work deter
   assert.match(text, /Nomos Architecture/);
   assert.match(text, /src\/a -> src\/b/);
   assert.match(text, /src\/a\.Hub/);
+
+  const score = JSON.parse((handle({ jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "nomos_score", arguments: {} } }, options) as any).result.content[0].text);
+  assert.equal(score.languages.length, 1);
+  assert.equal(score.languages[0].language, "fake");
+  assert.equal(typeof score.languages[0].system.overall, "number");
+  assert.ok(Array.isArray(score.languages[0].topLosses));
+  assert.ok(Array.isArray(score.languages[0].hubs));
+
+  const scoreMod = JSON.parse((handle({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "nomos_score", arguments: { module: "src/a" } } }, options) as any).result.content[0].text);
+  assert.equal(scoreMod.languages[0].modules.length, 1);
+  assert.equal(scoreMod.languages[0].modules[0].id, "src/a");
+  assert.ok(Array.isArray(scoreMod.languages[0].modules[0].scores));
+
+  const scoreRes = handle({ jsonrpc: "2.0", id: 10, method: "resources/read", params: { uri: "nomos://score" } }, options) as any;
+  assert.equal(scoreRes.result.contents[0].uri, "nomos://score");
+  assert.equal(JSON.parse(scoreRes.result.contents[0].text).languages[0].language, "fake");
 });

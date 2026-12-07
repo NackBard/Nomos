@@ -25,6 +25,7 @@ import { interfaceTranslator } from "./ui/translate";
 import { SidebarViewProvider } from "./ui/sidebarView";
 import { ScorePanel } from "./score/panel";
 import type { ScoreInspectTarget } from "./score/panel";
+import { registerAi } from "./ai/register";
 import { ParadigmsTree, locationOf } from "./ui/trees";
 import type { ModuleRef, TreeTexts } from "./ui/trees";
 
@@ -800,7 +801,9 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     }
   }
 
-  return { runs: () => runs, previousRuns: () => previousRuns, isStale: () => stale, errors: () => errors, registry, onDidAnalyze: analyzedEvent.event };
+  const api: NomosApi = { runs: () => runs, previousRuns: () => previousRuns, isStale: () => stale, errors: () => errors, registry, onDidAnalyze: analyzedEvent.event };
+  registerAi(context, api);
+  return api;
 }
 
 export function deactivate(): void {}

@@ -10,7 +10,8 @@ export type ContractName = "manifest" | "facts" | "nomos";
 
 export class ContractError extends Error {}
 
-const contractsDir = path.resolve(__dirname, "..", "..", "contracts");
+const contractsDir = [path.resolve(__dirname, "..", "contracts"), path.resolve(__dirname, "..", "..", "contracts")].find((d) => fs.existsSync(d))
+  ?? path.resolve(__dirname, "..", "..", "contracts");
 const validators = new Map<ContractName, ValidateFunction>();
 
 function validator(name: ContractName): ValidateFunction {

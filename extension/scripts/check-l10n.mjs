@@ -59,7 +59,7 @@ function checkTemplate(where, english, translated, locale = Required) {
   for (const m of translated.matchAll(HOLE)) if (m[2] !== undefined && m[2].split("|").length !== 3) problems.push(`${where}: ${m[0]} needs three forms`);
 }
 
-const packages = [extension, path.join(repo, "ci"), path.join(repo, "agents")];
+const packages = [extension, path.join(repo, "ci")];
 const NAMED = /^(?:bundle\.l10n|package\.nls)\.([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)?)\.json$/;
 /** Russian, then every other language some package has files for, in Ordinal order. */
 const locales = [Required, ...[...new Set(packages.flatMap((dir) => [dir, path.join(dir, "l10n")])
@@ -90,8 +90,6 @@ function checkBundle(dir, l10nDir) {
 
 const strings = checkBundle(path.join(extension, "src"), path.join(extension, "l10n"));
 const ciStrings = checkBundle(path.join(repo, "ci", "src"), path.join(repo, "ci", "l10n"));
-const agents = path.join(repo, "agents");
-const agentStrings = checkBundle(path.join(agents, "src"), path.join(agents, "l10n"));
 
 /** package.json of an extension: every text of the contributions is a %key% with English and translated values. */
 function checkManifest(dir) {
@@ -123,7 +121,7 @@ function checkManifest(dir) {
   for (const text of plain) problems.push(`${name}: "${text}" is shown but not a %key% of package.nls.json`);
   return keys.length;
 }
-const keyCount = checkManifest(extension) + checkManifest(agents);
+const keyCount = checkManifest(extension);
 
 // Rule and practice texts, and finding templates, from spec (npm run spec-json writes these files).
 for (const rule of read(path.join(extension, "rules.json"))) {
@@ -142,5 +140,5 @@ if (problems.length) {
   process.exit(1);
 }
 const others = locales.filter((locale) => locale !== Required);
-console.log(`Russian texts are complete: ${strings} strings of the extension, ${ciStrings} of ci, ${agentStrings} of agents, ${keyCount} of package.json, spec rules and practices`
+console.log(`Russian texts are complete: ${strings} strings of the extension, ${ciStrings} of ci, ${keyCount} of package.json, spec rules and practices`
   + (others.length ? `; also checked: ${others.join(", ")}, ${warnings.length} file(s) not complete` : ""));

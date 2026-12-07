@@ -1,7 +1,0 @@
-{
-  "description": "Architecture & maintainability dashboards for Nomos: spot bottlenecks, dependency cycles, high-impact hubs, and jump straight to problem code.",
-  "untrustedWorkspaces": "Nomos Score shows the analysis of the Nomos core, which works only in a trusted folder.",
-  "command.showSystem": "Score: System Dashboard",
-  "command.openWindow": "Score: Open in a Separate Window",
-  "command.inspect": "Score: Module Dashboard"
-}

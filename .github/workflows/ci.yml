@@ -113,9 +113,3 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           cp -r ../conformance/cases/metrics-basic "$RUNNER_TEMP/sample"
           PATH="$RUNNER_TEMP/VSCode-linux-x64/bin:$PATH" VSCODE_EXE="$RUNNER_TEMP/VSCode-linux-x64/code" xvfb-run -a npm run e2e -- "$RUNNER_TEMP/sample"
-      # D-063: the agents extension and the MCP server; their tests need git, which the runner has.
-      - name: Agents and MCP server
-        working-directory: agents
-        run: |
-          npm ci
-          npm test
