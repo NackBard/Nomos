@@ -38,7 +38,7 @@ const DefaultIgnoredDirs = new Set([
   ".git", ".hg", ".svn", ".nomos", "node_modules", "dist", "out", "build", "target",
   "bin", "obj", "vendor", ".venv", "venv", "__pycache__", ".idea", ".vscode",
 ]);
-const DefaultRepo = "honestarchitector/Nomos";
+const DefaultRepo = "NackBard/Nomos";
 
 export function knownPacks(): KnownPack[] {
   const file = path.join(packageRoot, "packs.json");

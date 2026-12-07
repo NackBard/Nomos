@@ -87,7 +87,7 @@ npm run all
 Комментарий с архитектурной дельтой в pull request (дельта Score, новые/исчезнувшие циклы модулей, новые узлы с высоким охватом правок и новые находки высокой уверенности — без блокирующих вердиктов):
 
 ```yaml
-- uses: honestarchitector/Nomos@v0.2.0
+- uses: NackBard/Nomos@v0.2.0
   with:
     locale: ru # или en
 ```

@@ -89,7 +89,7 @@ More on the harness and its commands is in [conformance/README.md](conformance/R
 Add architectural delta comments to pull requests (Score delta, new/gone module cycles, new blast-radius hubs, new high-confidence findings — no blocking verdicts):
 
 ```yaml
-- uses: honestarchitector/Nomos@v0.2.0
+- uses: NackBard/Nomos@v0.2.0
   with:
     locale: en # or ru
 ```

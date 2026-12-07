@@ -6,7 +6,7 @@
   "description": "Runs Nomos analyzers without an IDE: auto-discovers languages, writes facts, SARIF, reports, architectural score deltas and PR comments.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/honestarchitector/Nomos.git",
+    "url": "https://github.com/NackBard/Nomos.git",
     "directory": "ci"
   },
   "keywords": [
