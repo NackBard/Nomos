@@ -1,5 +1,5 @@
 name: Nomos Architectural Inspection
-description: Runs Nomos static analysis without nomos.json and posts an architectural delta comment on pull requests (no blocking verdicts, D-021).
+description: Runs Nomos architectural inspection and posts a PR delta comment (scores, cycles, blast radius).
 branding:
   icon: layers
   color: blue
