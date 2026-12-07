@@ -181,6 +181,44 @@ export function readPacks(file: string): KnownPack[] {
 /** A pack to offer: its extension id, which is the core's publisher and the pack's name, and the languages it adds. */
 export interface MissingPack { id: string; languages: string[] }
 
+/** A language pack whose files exist in the workspace, with its installation status for Smart Onboarding (Stage 26). */
+export interface DetectedPack { id: string; languages: string[]; installed: boolean }
+
+/**
+ * Scans the workspace for known language packs (or bundled analyzers when `known` is empty) without running any
+ * analyzer (D-042). Returns detected packs sorted by id with whether each pack is already ready to analyze.
+ */
+export async function detectWorkspacePacks(
+  known: KnownPack[],
+  publisher: string,
+  installedIds: Iterable<string>,
+  registry: Registry,
+  hasFiles: (globs: string[]) => Promise<boolean>,
+): Promise<DetectedPack[]> {
+  const ids = new Set([...installedIds].map((id) => id.toLowerCase()));
+  const registryLanguages = new Set(registry.analyzers.map((a) => a.language));
+  const detected: DetectedPack[] = [];
+  if (known.length) {
+    for (const pack of known) {
+      const id = `${publisher}.${pack.name}`;
+      const found: string[] = [];
+      for (const analyzer of pack.analyzers) {
+        if (await hasFiles(analyzer.files)) found.push(analyzer.language);
+      }
+      if (!found.length) continue;
+      const installed = ids.has(id.toLowerCase()) || found.every((lang) => registryLanguages.has(lang));
+      detected.push({ id, languages: found, installed });
+    }
+    return detected.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+  for (const analyzer of registry.analyzers) {
+    if (await hasFiles(analyzer.files)) {
+      detected.push({ id: `${publisher}.nomos-${analyzer.language}`, languages: [analyzer.language], installed: true });
+    }
+  }
+  return detected.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 /**
  * The known packs worth offering for a folder: not installed, no analyzer in the registry for any of their languages,
  * and files of them in the folder. `hasFiles` answers whether any of the globs matches under the folder.

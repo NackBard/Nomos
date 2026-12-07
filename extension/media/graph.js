@@ -590,8 +590,31 @@
     }
     lines.sort((x, y) => (x.order < y.order ? -1 : x.order > y.order ? 1 : 0));
     relations.replaceChildren();
-    const head = relations.appendChild(document.createElement("b"));
+    const headRow = relations.appendChild(document.createElement("div"));
+    headRow.className = "rel-head";
+    const head = headRow.appendChild(document.createElement("b"));
     head.textContent = node.kind ? `${node.id} (${node.kind})` : node.id;
+    if (node.role !== "folder" && (S.copyAi || S.askAi)) {
+      const actions = headRow.appendChild(document.createElement("span"));
+      actions.className = "rel-actions";
+      const payload = { id: node.id, role: node.role, language: node.language };
+      if (S.copyAi) {
+        const copyBtn = actions.appendChild(document.createElement("button"));
+        copyBtn.type = "button";
+        copyBtn.className = "rel-btn";
+        copyBtn.textContent = S.copyAi;
+        copyBtn.title = S.copyAiTip || "";
+        copyBtn.addEventListener("click", () => vscode.postMessage({ type: "copyAi", node: payload }));
+      }
+      if (S.askAi) {
+        const askBtn = actions.appendChild(document.createElement("button"));
+        askBtn.type = "button";
+        askBtn.className = "rel-btn";
+        askBtn.textContent = S.askAi;
+        askBtn.title = S.askAiTip || "";
+        askBtn.addEventListener("click", () => vscode.postMessage({ type: "askAi", node: payload }));
+      }
+    }
     if (!lines.length) {
       const none = relations.appendChild(document.createElement("div"));
       none.className = "hint";

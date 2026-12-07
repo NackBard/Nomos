@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { PacksFileName, RegistryFileName, collectRegistry, findRuntime, inspectCommand, missingPacks, readPacks, programIn, implicitWorkspace, launchConfig, readRegistry, runtimeArgument, selectBundled, writeWorkspaceFile } from "../core/bundle";
+import { PacksFileName, RegistryFileName, collectRegistry, detectWorkspacePacks, findRuntime, inspectCommand, missingPacks, readPacks, programIn, implicitWorkspace, launchConfig, readRegistry, runtimeArgument, selectBundled, writeWorkspaceFile } from "../core/bundle";
+import { inferCommentSyntax, planDisableNextLine } from "../core/actions";
+import { buildFindingContext, buildGraphNodeContext, buildScoreProblemContext, extractSnippet } from "../core/aiContext";
 import type { RuntimeHost, RuntimeRequirement } from "../core/bundle";
 import { diffRuns, formatDelta, loadSnapshot, saveSnapshot, snapshotPath } from "../core/cache";
 import { ContractError, checkContract } from "../core/contracts";
@@ -677,4 +679,76 @@ test("resolveCodeLensMode and lensesFor notable/all/off modes", () => {
   assert.equal(lensesFor(sample, "a.toy", "off").length, 0);
   assert.deepEqual(lensesFor(sample, "a.toy", "all").map((l) => l.entityId), ["A.Small", "A.trivial", "A.Big", "A.complex"]);
   assert.deepEqual(lensesFor(sample, "a.toy", "notable").map((l) => l.entityId), ["A.Big", "A.complex"]);
+});
+
+test("planDisableNextLine inserts or extends nomos-disable-next-line without language hardcoding", () => {
+  const lines = ["function f() {", "  const x = 1;", "}"];
+  const edit = planDisableNextLine(lines, 1, "ALG001", { line: "//" });
+  assert.deepEqual(edit, { line: 1, replace: false, text: "  // nomos-disable-next-line ALG001\n" });
+
+  const hashEdit = planDisableNextLine(["def f():", "    return 1"], 1, "MAI001", { line: "#" });
+  assert.deepEqual(hashEdit, { line: 1, replace: false, text: "    # nomos-disable-next-line MAI001\n" });
+
+  const blockEdit = planDisableNextLine(["  body();"], 0, "DES001", { block: ["/*", "*/"] });
+  assert.deepEqual(blockEdit, { line: 0, replace: false, text: "  /* nomos-disable-next-line DES001 */\n" });
+
+  const extended = planDisableNextLine(["  // nomos-disable-next-line ALG001 -- bounded", "  loop();"], 1, "MAI002", { line: "//" });
+  assert.deepEqual(extended, { line: 0, replace: true, text: "  // nomos-disable-next-line ALG001 MAI002 -- bounded" });
+
+  const duplicate = planDisableNextLine(["  // nomos-disable-next-line ALG001", "  loop();"], 1, "ALG001", { line: "//" });
+  assert.equal(duplicate, undefined);
+
+  assert.deepEqual(inferCommentSyntax(["#!/usr/bin/env tool", "# comment", "x = 1"]), { line: "#" });
+  assert.deepEqual(inferCommentSyntax(["// comment", "const x = 1;"]), { line: "//" });
+});
+
+test("aiContext builders produce compact structured markdown for findings, score problems and graph nodes", () => {
+  const sampleFinding = finding({ ruleId: "DES001", file: "a.toy", startLine: 3, endLine: 3, module: "A" });
+  const sampleRun: AnalysisRun = { language: "toy", root: "/w", facts, findings: [sampleFinding], partial: false };
+  const snippet = extractSnippet("l1\nl2\nl3\nl4\nl5", "a.toy", 3, 3);
+  assert.match(snippet.code, /3: l3/);
+
+  const findingMd = buildFindingContext(sampleRun, sampleFinding, snippet, "en");
+  assert.match(findingMd, /# Nomos finding: DES001/);
+  assert.match(findingMd, /a\.toy:3/);
+  assert.match(findingMd, /nomos-disable-next-line DES001/);
+
+  const scoreMd = buildScoreProblemContext(sampleRun, {
+    module: "A",
+    name: "A",
+    score: "stability",
+    component: "acyclic",
+    value: 50,
+    lost: 4.5,
+    inputs: { unitsInCycles: 2 },
+    locations: [{ label: "X", detail: "in cycle", file: "a.toy", line: 2 }],
+  }, snippet, "ru");
+  assert.match(scoreMd, /# Nomos Score problem: acyclic/);
+  assert.match(scoreMd, /a\.toy:2/);
+  assert.match(scoreMd, /рефакторинга/);
+
+  const graphMd = buildGraphNodeContext(sampleRun, { id: "A.X", role: "type", language: "toy" }, "en");
+  assert.match(graphMd, /# Nomos dependency type: A\.X/);
+  assert.match(graphMd, /WMC=2/);
+  assert.match(graphMd, /B\.Y \(call\)/);
+});
+
+test("detectWorkspacePacks reports detected languages with installation status", async () => {
+  const known = [
+    { name: "nomos-alpha", analyzers: [{ language: "alpha", files: ["**/*.a"] }] },
+    { name: "nomos-beta", analyzers: [{ language: "beta", files: ["**/*.b"] }] },
+    { name: "nomos-gamma", analyzers: [{ language: "gamma", files: ["**/*.g"] }] },
+  ];
+  const present = new Set(["**/*.a", "**/*.b"]);
+  const detected = await detectWorkspacePacks(
+    known,
+    "pub",
+    ["pub.nomos-alpha"],
+    { analyzers: [] },
+    async (globs) => globs.some((g) => present.has(g)),
+  );
+  assert.deepEqual(detected, [
+    { id: "pub.nomos-alpha", languages: ["alpha"], installed: true },
+    { id: "pub.nomos-beta", languages: ["beta"], installed: false },
+  ]);
 });

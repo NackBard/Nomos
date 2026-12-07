@@ -369,6 +369,14 @@
         const g = el("button", { class: "pill-btn", type: "button", title: S.tips.revealInGraph }, actions, S.onGraph);
         g.addEventListener("click", () => revealInGraph(p.module));
       }
+      if (S.copyAi) {
+        const copyBtn = el("button", { class: "pill-btn", type: "button", title: S.copyAiTip }, actions, S.copyAi);
+        copyBtn.addEventListener("click", () => vscode.postMessage({ type: "copyAi", problem: p }));
+      }
+      if (S.askAi) {
+        const askBtn = el("button", { class: "pill-btn", type: "button", title: S.askAiTip }, actions, S.askAi);
+        askBtn.addEventListener("click", () => vscode.postMessage({ type: "askAi", problem: p }));
+      }
       el("div", { class: "detail" }, what, componentDetail(p.component, p.inputs));
       el("div", { class: "hint" }, what, componentHint(p));
       if (p.locations?.length) {

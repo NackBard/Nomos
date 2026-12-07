@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import * as vscode from "vscode";
 import type { RunDelta } from "../core/cache";
+import type { DetectedPack } from "../core/bundle";
 import type { Locale, Translate } from "../core/l10n";
 import type { AnalysisRun, Finding } from "../core/model";
 import { confidenceText, fileContext, formatMetrics } from "../core/views";
@@ -46,11 +47,16 @@ export interface SidebarFileInfo {
   findings: SidebarFindingItem[];
 }
 
+export interface SidebarOnboarding {
+  packs: DetectedPack[];
+}
+
 export interface SidebarPayload {
   analyzed: boolean;
   stale: boolean;
   hasScore: boolean;
   gitAvailable: boolean;
+  onboarding?: SidebarOnboarding;
   delta?: { added: number; resolved: number };
   currentFile?: SidebarFileInfo;
   findings: SidebarFindingItem[];
@@ -63,6 +69,9 @@ export interface SidebarCallbacks {
   onShowGraph(): void;
   onRevealInGraph(target: { language: string; root: string; module: string }): void;
   onOpenScore(target: { language: string; root: string; module: string }): void;
+  onCopyAiFinding(item: SidebarFindingItem): void;
+  onAskAiFinding(item: SidebarFindingItem): void;
+  onInstallPack(packId: string): void;
 }
 
 function shortPath(file: string): string {
@@ -135,6 +144,13 @@ function sidebarHtml(nonce: string, scriptUri: string, locale: Locale): string {
   #app { padding: 8px 10px 24px; display: flex; flex-direction: column; gap: 10px; }
   .empty-card { background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; }
   .empty-card p { margin: 0; color: var(--vscode-descriptionForeground); }
+  .pack-section { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
+  .pack-title { font-size: 11px; font-weight: 600; color: var(--vscode-foreground); }
+  .pack-list { display: flex; flex-direction: column; gap: 5px; }
+  .pack-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 7px; border-radius: 6px; background: color-mix(in srgb, var(--vscode-sideBar-background) 60%, transparent); border: 1px solid var(--line); }
+  .pack-langs { font-weight: 500; font-size: 11.5px; word-break: break-word; }
+  .pack-ready { font-size: 10.5px; font-weight: 600; color: var(--ok); flex-shrink: 0; }
+  .btn-xs { padding: 2px 7px; font-size: 10.5px; border-radius: 5px; flex-shrink: 0; }
   .btn { border: 0; border-radius: 6px; padding: 6px 10px; font: inherit; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; transition: filter .12s ease; }
   .btn:hover { filter: brightness(1.08); }
   .btn-primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
@@ -185,6 +201,7 @@ function sidebarHtml(nonce: string, scriptUri: string, locale: Locale): string {
   .finding-exp { font-size: 11px; color: var(--vscode-descriptionForeground); border-top: 1px solid var(--line); padding-top: 4px; margin-top: 2px; word-break: break-word; }
   .finding-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--vscode-descriptionForeground); }
   .finding-loc { font-family: var(--vscode-editor-font-family, monospace); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .foot-actions { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .why-btn { border: 0; background: transparent; color: var(--vscode-textLink-foreground); font: inherit; font-size: 10.5px; padding: 0; cursor: pointer; flex-shrink: 0; }
   .why-btn:hover { text-decoration: underline; }
   .muted { color: var(--vscode-descriptionForeground); font-size: 12px; text-align: center; padding: 14px 8px; }
@@ -223,6 +240,8 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
       endColumn?: number;
       language?: string;
       module?: string;
+      finding?: SidebarFindingItem;
+      packId?: string;
     }) => {
       if (msg.type === "ready") {
         this.push();
@@ -236,6 +255,12 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
         this.callbacks.onRevealInGraph({ language: msg.language, root: msg.root, module: msg.module });
       } else if (msg.type === "openScore" && msg.language && msg.root && msg.module) {
         this.callbacks.onOpenScore({ language: msg.language, root: msg.root, module: msg.module });
+      } else if (msg.type === "copyAi" && msg.finding) {
+        this.callbacks.onCopyAiFinding(msg.finding);
+      } else if (msg.type === "askAi" && msg.finding) {
+        this.callbacks.onAskAiFinding(msg.finding);
+      } else if (msg.type === "installPack" && msg.packId) {
+        this.callbacks.onInstallPack(msg.packId);
       } else if (msg.type === "open" && msg.root && msg.file) {
         const uri = vscode.Uri.file(path.join(msg.root, msg.file));
         const doc = await vscode.workspace.openTextDocument(uri);
@@ -257,6 +282,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     stale: boolean,
     hasScore: boolean,
     t: Translate,
+    onboarding?: SidebarOnboarding,
   ): void {
     const git = runs.length ? collectGitChangedFiles(runs) : { available: false, byRoot: new Map<string, Set<string>>() };
     const ctx = activeFile && runs.length ? fileContext(runs, (root) => path.relative(root, activeFile)) : undefined;
@@ -290,11 +316,16 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
       stale,
       hasScore,
       gitAvailable: git.available,
+      onboarding,
       delta: deltas.length ? { added, resolved } : undefined,
       currentFile,
       findings: allFindings,
       strings: {
         welcome: t("Nomos runs nothing until you ask. Analyze the workspace to see metrics, findings and the dependency graph."),
+        detectedLanguages: t("Detected in this workspace:"),
+        packReady: t("Ready"),
+        install: t("Install"),
+        installPacksHint: t("Install a language pack above to analyze its files."),
         analyze: t("Analyze Workspace"),
         updateChanged: t("Update changed"),
         staleNotice: t("Files changed since last analysis"),
@@ -324,6 +355,10 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
         noFindings: t("No findings match the filter."),
         why: t("Why?"),
         hideWhy: t("Hide"),
+        copyAi: t("AI context"),
+        askAi: t("Ask AI"),
+        copyAiTip: t("Copy compact structured context for any AI agent"),
+        askAiTip: t("Open VS Code Chat with Nomos AI assistant"),
         added: t("+{0} new"),
         resolved: t("−{0} resolved"),
       },

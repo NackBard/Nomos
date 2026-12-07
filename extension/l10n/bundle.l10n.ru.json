@@ -418,5 +418,22 @@
   "Open in Nomos Score": "Открыть в Nomos Score",
   "High + medium": "Высокая + средняя",
   "Git changes": "Изменения Git",
-  "Info ({0})": "Инфо ({0})"
+  "Info ({0})": "Инфо ({0})",
+  "AI context": "Контекст для ИИ",
+  "Ask AI": "В чат",
+  "Copy compact structured context for any AI agent": "Скопировать компактный структурированный контекст для любого ИИ-агента",
+  "Open VS Code Chat with Nomos AI assistant": "Открыть чат VS Code с ИИ-помощником Nomos",
+  "Copied Nomos AI context to clipboard.": "Контекст Nomos для ИИ скопирован в буфер обмена.",
+  "VS Code Chat is not available. Copied Nomos AI context to clipboard instead.": "Чат VS Code недоступен. Вместо этого контекст Nomos для ИИ скопирован в буфер обмена.",
+  "Explain {0} in {1}:{2} ({3}) and suggest a minimal refactoring.": "Объясни {0} в {1}:{2} ({3}) и предложи минимальный рефакторинг.",
+  "Analyze the {0} problem in module {1} (−{2} pts) and suggest a refactoring plan.": "Разбери проблему {0} в модуле {1} (−{2} б.) и предложи план рефакторинга.",
+  "Analyze dependencies and coupling of {0} and suggest how to simplify them or break cycles.": "Проанализируй зависимости и связность {0} и предложи, как их упростить или разорвать циклы.",
+  "Nomos: Suppress {0} on this line": "Nomos: подавить {0} на этой строке",
+  "Nomos: Ask AI about {0}": "Nomos: разобрать {0} с ИИ",
+  "Nomos: Copy AI context for {0}": "Nomos: скопировать контекст для ИИ ({0})",
+  "Nomos: Show module on graph": "Nomos: показать модуль на графе",
+  "Nomos: Open module in Score": "Nomos: открыть модуль в Score",
+  "Detected in this workspace:": "Найдено в этом проекте:",
+  "Ready": "Готов",
+  "Install a language pack above to analyze its files.": "Установите языковой пакет выше, чтобы анализировать его файлы."
 }

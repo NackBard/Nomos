@@ -54,6 +54,10 @@ export function graphStrings(t: Translate) {
     inspectHint: t.template("Double-click a module or a type to open its scores."),
     trunk: t.template("{0}: {1} {1|line|lines|lines} joined"),
     searchPlaceholder: t.template("Find node…"),
+    copyAi: t.template("AI context"),
+    askAi: t.template("Ask AI"),
+    copyAiTip: t.template("Copy compact structured context for any AI agent"),
+    askAiTip: t.template("Open VS Code Chat with Nomos AI assistant"),
   };
 }
 

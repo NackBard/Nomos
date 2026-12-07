@@ -118,6 +118,10 @@ export function scoreStrings(t: Translate) {
       omitted: t.template("{0} less visible {0|unit is|units are|units are} not drawn"),
     },
     onGraph: t.template("On graph"),
+    copyAi: t.template("AI context"),
+    askAi: t.template("Ask AI"),
+    copyAiTip: t.template("Copy compact structured context for any AI agent"),
+    askAiTip: t.template("Open VS Code Chat with Nomos AI assistant"),
     tabs: {
       overview: t.template("Overview"),
       analytics: t.template("Graph analytics"),

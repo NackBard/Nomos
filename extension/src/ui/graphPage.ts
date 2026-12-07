@@ -87,7 +87,10 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
     background: color-mix(in srgb, var(--vscode-editor-background) 92%, transparent); backdrop-filter: blur(8px);
     border: 1px solid color-mix(in srgb, var(--vscode-foreground) 16%, transparent); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
   #relations:empty { display: none; }
-  #relations b { display: block; }
+  #relations .rel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  #relations .rel-actions { display: inline-flex; gap: 4px; flex-shrink: 0; }
+  #relations .rel-btn { padding: 2px 7px; font-size: 11px; border-radius: 5px; }
+  #relations b { display: block; word-break: break-word; }
   #relations .verb { color: var(--vscode-descriptionForeground); }
   #relations .hint { color: var(--vscode-descriptionForeground); }
   #umlToggle, #compactToggle { display: flex; gap: 4px; align-items: center; cursor: pointer; }

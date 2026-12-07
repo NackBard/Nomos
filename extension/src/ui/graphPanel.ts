@@ -9,6 +9,8 @@ import type { GraphDirection, GraphLevel } from "../core/views";
 import { graphPage } from "./graphPage";
 import { graphStrings } from "./graphStrings";
 import { interfaceTranslator } from "./translate";
+import type { GraphNodeInput } from "../core/aiContext";
+import { askAiAboutGraphNode, copyGraphNodeAiContext } from "./aiBridge";
 
 let panel: vscode.WebviewPanel | undefined;
 let level: GraphLevel = "module";
@@ -100,12 +102,19 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
   panel.onDidChangeViewState(() => {
     if (stale) send();
   });
-  panel.webview.onDidReceiveMessage(async (message: { type: string; level?: GraphLevel; module?: string; peer?: string; language?: string; file?: string; line?: number; on?: boolean; folder?: string; role?: string; id?: string; direction?: GraphDirection }) => {
+  panel.webview.onDidReceiveMessage(async (message: { type: string; level?: GraphLevel; module?: string; peer?: string; language?: string; file?: string; line?: number; on?: boolean; folder?: string; role?: string; id?: string; direction?: GraphDirection; node?: GraphNodeInput }) => {
     if (message.type === "inspect" && message.id) {
       const command = inspector();
       const root = runs().find((r) => r.language === message.language)?.root;
       // A module's utility (D-066) is no entity of the facts: the module stands for it.
       if (command) await vscode.commands.executeCommand(command, { language: message.language, root, role: message.role, id: moduleOfUtility(message.id) });
+    } else if ((message.type === "copyAi" || message.type === "askAi") && message.node?.id) {
+      const run = runs().find((r) => !message.node!.language || r.language === message.node!.language) ?? runs()[0];
+      if (!run) return;
+      const node: GraphNodeInput = { ...message.node, id: moduleOfUtility(message.node.id) };
+      const t = interfaceTranslator();
+      if (message.type === "copyAi") await copyGraphNodeAiContext(run, node, t);
+      else await askAiAboutGraphNode(run, node, t);
     } else if (message.type === "direction" && (message.direction === "top-down" || message.direction === "left-right")) {
       await vscode.workspace.getConfiguration("nomos").update("graph.direction", message.direction, vscode.ConfigurationTarget.Global);
       send();

@@ -12,6 +12,8 @@ import { analyse } from "./core/score";
 import { scorePage } from "./ui/page";
 import { scoreStrings } from "./ui/strings";
 import type { AnalysisRun as CoreRun } from "../core/model";
+import type { ScoreProblemInput } from "../core/aiContext";
+import { askAiAboutScoreProblem, copyScoreProblemAiContext } from "../ui/aiBridge";
 
 const PanelType = "nomos.scoreDashboard";
 
@@ -53,6 +55,7 @@ export class ScorePanel {
   private panel: vscode.WebviewPanel | undefined;
   private shown: Shown = { view: "system" };
   private runIndex = 0;
+  private coreRuns: CoreRun[] = [];
   private runs: ScoreRun[] = [];
   private prevRuns: ScoreRun[] = [];
   private analyses: (Analysis | undefined)[] = [];
@@ -68,7 +71,8 @@ export class ScorePanel {
   }
 
   private load(): void {
-    this.runs = this.host.runs().map(toScoreRun).sort((a, b) => ordinal(a.language, b.language) || ordinal(a.root, b.root));
+    this.coreRuns = [...this.host.runs()].sort((a, b) => ordinal(a.language, b.language) || ordinal(a.root, b.root));
+    this.runs = this.coreRuns.map(toScoreRun);
     this.prevRuns = this.host.previousRuns().map(toScoreRun);
     this.analyses = this.runs.map(() => undefined);
     this.prevAnalyses = this.runs.map(() => undefined);
@@ -136,7 +140,7 @@ export class ScorePanel {
     created.onDidChangeViewState(() => {
       if (this.stale) this.send();
     });
-    created.webview.onDidReceiveMessage(async (message: { type: string; id?: string; index?: number; file?: string; line?: number; endLine?: number; module?: string }) => {
+    created.webview.onDidReceiveMessage(async (message: { type: string; id?: string; index?: number; file?: string; line?: number; endLine?: number; module?: string; problem?: ScoreProblemInput }) => {
       if (message.type === "ready") this.send();
       else if (message.type === "system") {
         this.shown = { view: "system" };
@@ -150,6 +154,10 @@ export class ScorePanel {
         this.send();
       } else if (message.type === "revealInGraph" && message.module && this.runs[this.runIndex]) {
         await this.host.revealInGraph({ language: this.runs[this.runIndex].language, module: message.module });
+      } else if (message.type === "copyAi" && message.problem && this.coreRuns[this.runIndex]) {
+        await copyScoreProblemAiContext(this.coreRuns[this.runIndex], message.problem, this.host.t);
+      } else if (message.type === "askAi" && message.problem && this.coreRuns[this.runIndex]) {
+        await askAiAboutScoreProblem(this.coreRuns[this.runIndex], message.problem, this.host.t);
       } else if (message.type === "open" && message.file && this.runs[this.runIndex]) {
         const uri = vscode.Uri.file(path.join(this.runs[this.runIndex].root, message.file));
         const column = created.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Beside : vscode.ViewColumn.One;

@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import * as vscode from "vscode";
 import { createHash } from "node:crypto";
-import { BundleFolderName, PacksFileName, collectRegistry, findRuntime, implicitWorkspace, inspectCommand, launchConfig, missingPacks, readPacks, readRegistry, selectBundled, writeWorkspaceFile } from "./core/bundle";
-import type { Registry, RuntimeHost, RuntimeRequirement } from "./core/bundle";
+import { BundleFolderName, PacksFileName, collectRegistry, detectWorkspacePacks, findRuntime, implicitWorkspace, inspectCommand, launchConfig, missingPacks, readPacks, readRegistry, selectBundled, writeWorkspaceFile } from "./core/bundle";
+import type { DetectedPack, Registry, RuntimeHost, RuntimeRequirement } from "./core/bundle";
 import { diffRuns, formatDelta, loadSnapshotData, saveSnapshot, snapshotPath } from "./core/cache";
 import type { RunDelta } from "./core/cache";
 import { analyzerCacheDir, mergeRuns, planAffected, runKey } from "./core/incremental";
@@ -23,6 +23,9 @@ import { openGraphWindow, refreshGraph, revealModuleInGraph, showGraph } from ".
 import { showSettingsMenu } from "./ui/settingsMenu";
 import { interfaceTranslator } from "./ui/translate";
 import { SidebarViewProvider } from "./ui/sidebarView";
+import type { SidebarFindingItem } from "./ui/sidebarView";
+import { NomosCodeActionProvider } from "./ui/codeActions";
+import { askAiAboutFinding, copyFindingAiContext } from "./ui/aiBridge";
 import { ScorePanel } from "./score/panel";
 import type { ScoreInspectTarget } from "./score/panel";
 import { registerAi } from "./ai/register";
@@ -149,12 +152,29 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   let findingsFilter: FindingsFilter = {};
   const t = interfaceTranslator();
   const lenses = new MetricLens(() => runs, t);
+  let detectedPacks: DetectedPack[] = [];
+  const findSidebarFinding = (item: SidebarFindingItem): { run: AnalysisRun; finding: Finding } | undefined => {
+    const run = runs.find((r) => r.language === item.language && r.root === item.root);
+    if (!run) return undefined;
+    const finding = run.findings.find((f) => f.file === item.file && f.startLine === item.startLine && f.ruleId === item.ruleId)
+      ?? run.findings.find((f) => f.file === item.file && f.ruleId === item.ruleId);
+    return finding ? { run, finding } : undefined;
+  };
   const sidebar = new SidebarViewProvider(context.extensionUri, localeOf(vscode.env.language), {
     onAnalyze: () => { void vscode.commands.executeCommand("nomos.analyze"); },
     onAnalyzeChanged: () => { void vscode.commands.executeCommand("nomos.analyzeChanged"); },
     onShowGraph: () => { void vscode.commands.executeCommand("nomos.showGraph"); },
     onRevealInGraph: (target) => { void vscode.commands.executeCommand("nomos.revealInGraph", target); },
     onOpenScore: (target) => { void vscode.commands.executeCommand("nomos.openModuleScore", target); },
+    onCopyAiFinding: (item) => {
+      const matched = findSidebarFinding(item);
+      if (matched) void copyFindingAiContext(matched.run, matched.finding, t);
+    },
+    onAskAiFinding: (item) => {
+      const matched = findSidebarFinding(item);
+      if (matched) void askAiAboutFinding(matched.run, matched.finding, t);
+    },
+    onInstallPack: (packId) => { void installLanguagePack(packId); },
   });
   const bundleFolder = context.asAbsolutePath(BundleFolderName);
   const storage = context.globalStorageUri.fsPath;
@@ -255,6 +275,42 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     return collectRegistry(extensions, readRegistry(bundleFolder), bundleFolder);
   }
 
+  async function installLanguagePack(packId: string): Promise<void> {
+    try {
+      await vscode.commands.executeCommand("workbench.extensions.installExtension", packId);
+    } catch (error) {
+      // Not in the Marketplace, or no network: say so instead of failing silently.
+      const vsix = t("Install from VSIX…");
+      const answer = await vscode.window.showWarningMessage(
+        t("Nomos could not install the language pack {0}: {1}. It can be installed from a VSIX file.", packId, error instanceof Error ? error.message : String(error)), vsix);
+      if (answer === vsix) await vscode.commands.executeCommand("workbench.extensions.action.installVSIX");
+    }
+  }
+
+  /** Scans workspace folders for known language packs without running any analyzer (Stage 26, D-042). */
+  async function refreshOnboarding(): Promise<void> {
+    const folders = workspaceFolders();
+    if (!folders.length || runs.length) return;
+    const publisher = String((context.extension.packageJSON as { publisher?: string }).publisher ?? "");
+    const installedIds = vscode.extensions.all.map((e) => e.id);
+    const currentRegistry = registry();
+    const merged = new Map<string, DetectedPack>();
+    for (const folder of folders) {
+      const found = await detectWorkspacePacks(knownPacks, publisher, installedIds, currentRegistry, (globs) => hasFiles(folder, globs));
+      for (const pack of found) {
+        const prev = merged.get(pack.id);
+        if (!prev) {
+          merged.set(pack.id, { ...pack, languages: [...pack.languages] });
+        } else {
+          for (const lang of pack.languages) if (!prev.languages.includes(lang)) prev.languages.push(lang);
+          prev.installed = prev.installed && pack.installed;
+        }
+      }
+    }
+    detectedPacks = [...merged.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    if (!runs.length) refreshCurrentFile();
+  }
+
   /** Offers the known packs whose files the folder has; each pack once a session, never after "Don't ask again". */
   async function offerPacks(folder: string, installed: Registry): Promise<void> {
     const publisher = String((context.extension.packageJSON as { publisher?: string }).publisher);
@@ -269,17 +325,8 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       void vscode.window.showInformationMessage(t("Nomos can analyze the {0} files of this workspace with the language pack {1}.", pack.languages.join(", "), pack.id), install, never)
         .then(async (choice) => {
           // Installing changes the extensions; the listener below analyzes again.
-          if (choice === install) {
-            try {
-              await vscode.commands.executeCommand("workbench.extensions.installExtension", pack.id);
-            } catch (error) {
-              // Not in the Marketplace, or no network: say so instead of failing silently.
-              const vsix = t("Install from VSIX…");
-              const answer = await vscode.window.showWarningMessage(
-                t("Nomos could not install the language pack {0}: {1}. It can be installed from a VSIX file.", pack.id, error instanceof Error ? error.message : String(error)), vsix);
-              if (answer === vsix) await vscode.commands.executeCommand("workbench.extensions.action.installVSIX");
-            }
-          } else if (choice === never) await context.globalState.update(DeclinedPacksKey, [...declined, pack.id]);
+          if (choice === install) await installLanguagePack(pack.id);
+          else if (choice === never) await context.globalState.update(DeclinedPacksKey, [...declined, pack.id]);
         });
     }
   }
@@ -337,7 +384,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     const active = vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor.document.uri.fsPath : undefined;
     const hasFileModule = Boolean(active && fileContext(runs, (root) => path.relative(root, active))?.module);
     void vscode.commands.executeCommand("setContext", "nomos.hasFileModule", hasFileModule);
-    sidebar.update(runs, active, lastDeltas, stale, true, t);
+    sidebar.update(runs, active, lastDeltas, stale, true, t, runs.length ? undefined : { packs: detectedPacks });
   }
 
   function refreshFindingsView(): void {
@@ -731,7 +778,18 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     { dispose: () => { if (saveTimer) clearTimeout(saveTimer); } },
     vscode.window.registerTreeDataProvider("nomos.paradigms", paradigms),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, lenses),
+    vscode.languages.registerCodeActionsProvider(
+      { scheme: "file" },
+      new NomosCodeActionProvider(() => runs, t),
+      { providedCodeActionKinds: NomosCodeActionProvider.providedCodeActionKinds },
+    ),
     vscode.window.onDidChangeActiveTextEditor(() => refreshCurrentFile()),
+    vscode.commands.registerCommand("nomos.askAiFinding", (arg?: { run: AnalysisRun; finding: Finding }) => {
+      if (arg?.run && arg.finding) void askAiAboutFinding(arg.run, arg.finding, t);
+    }),
+    vscode.commands.registerCommand("nomos.copyAiFinding", (arg?: { run: AnalysisRun; finding: Finding }) => {
+      if (arg?.run && arg.finding) void copyFindingAiContext(arg.run, arg.finding, t);
+    }),
     vscode.commands.registerCommand("nomos.analyze", analyzeAll),
     vscode.commands.registerCommand("nomos.analyzeChanged", analyzeIncremental),
     vscode.commands.registerCommand("nomos.showGraph", () => showGraph(context, () => runs)),
@@ -771,6 +829,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     }),
     // A language pack installed, removed, enabled or disabled changes what can run (D-062).
     vscode.extensions.onDidChange(() => {
+      if (!runs.length) void refreshOnboarding();
       refreshCurrentFile();
       if (analyzed && !running) void analyzeAll();
     }),
@@ -808,7 +867,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       void vscode.commands.executeCommand("setContext", "nomos.analyzed", true);
       publish(runs.length);
       analyzedEvent.fire();
+    } else {
+      void refreshOnboarding();
     }
+  } else {
+    void refreshOnboarding();
   }
 
   const api: NomosApi = { runs: () => runs, previousRuns: () => previousRuns, isStale: () => stale, errors: () => errors, registry, onDidAnalyze: analyzedEvent.event };

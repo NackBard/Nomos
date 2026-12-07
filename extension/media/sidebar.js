@@ -67,8 +67,23 @@
     const foot = el("div", { class: "finding-foot" }, card);
     const loc = showFile ? `${f.shortFile}:${f.startLine}` : `:${f.startLine}`;
     el("span", { class: "finding-loc", title: `${f.file}:${f.startLine}` }, foot, loc);
+    const footActions = el("span", { class: "foot-actions" }, foot);
+    if (S.copyAi) {
+      const copyBtn = el("button", { class: "why-btn", type: "button", title: S.copyAiTip }, footActions, S.copyAi);
+      copyBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        vscode.postMessage({ type: "copyAi", finding: f });
+      });
+    }
+    if (S.askAi) {
+      const askBtn = el("button", { class: "why-btn", type: "button", title: S.askAiTip }, footActions, S.askAi);
+      askBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        vscode.postMessage({ type: "askAi", finding: f });
+      });
+    }
     if (f.explanation) {
-      const why = el("button", { class: "why-btn", type: "button" }, foot, expandedWhy.has(key) ? S.hideWhy : S.why);
+      const why = el("button", { class: "why-btn", type: "button" }, footActions, expandedWhy.has(key) ? S.hideWhy : S.why);
       why.addEventListener("click", (ev) => {
         ev.stopPropagation();
         if (expandedWhy.has(key)) expandedWhy.delete(key);
@@ -119,6 +134,25 @@
     if (!data.analyzed) {
       const empty = el("div", { class: "empty-card" }, app);
       el("p", {}, empty, S.welcome);
+      const packs = data.onboarding?.packs ?? [];
+      if (packs.length) {
+        const sec = el("div", { class: "pack-section" }, empty);
+        el("div", { class: "pack-title" }, sec, S.detectedLanguages);
+        const list = el("div", { class: "pack-list" }, sec);
+        for (const pack of packs) {
+          const row = el("div", { class: "pack-row" }, list);
+          el("span", { class: "pack-langs", title: pack.id }, row, pack.languages.join(", "));
+          if (pack.installed) {
+            el("span", { class: "pack-ready" }, row, `✓ ${S.packReady}`);
+          } else {
+            const inst = el("button", { class: "btn btn-secondary btn-xs", type: "button", title: pack.id }, row, S.install);
+            inst.addEventListener("click", () => vscode.postMessage({ type: "installPack", packId: pack.id }));
+          }
+        }
+        if (packs.every((p) => !p.installed)) {
+          el("p", {}, sec, S.installPacksHint);
+        }
+      }
       const btn = el("button", { class: "btn btn-primary", type: "button" }, empty, S.analyze);
       btn.addEventListener("click", () => vscode.postMessage({ type: "analyze" }));
       return;
