@@ -1,5 +1,5 @@
 {
-  "description": "Architecture & code inspection for VS Code: interactive dependency graphs, UML diagrams, Score dashboards with bottlenecks and cycles, and direct jump to problem code — clear facts without verdicts.",
+  "description": "Architectural X-ray & structural context for VS Code and AI agents: directed dependency graphs, UML diagrams, built-in Score dashboards, Quick Fixes, and an embedded MCP server — 100% local, clear facts without verdicts.",
   "untrustedWorkspaces": "Nomos runs the analyzer commands of nomos.json and programs found through workspace settings; it works only in a trusted folder.",
   "command.analyze": "Analyze Workspace",
   "command.analyzeChanged": "Analyze Changed Languages",
@@ -11,8 +11,6 @@
   "command.choosePractices": "Choose Practices",
   "command.exportClassDiagram": "Export Class Diagram",
   "command.settings": "Settings",
-  "command.groupFindings": "Group Findings…",
-  "command.filterFindings": "Filter Findings…",
   "command.revealInGraph": "Show on Graph",
   "command.openModuleScore": "Open in Score",
   "view.sidebar": "Inspector",

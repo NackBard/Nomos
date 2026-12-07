@@ -56,10 +56,10 @@ export class ScorePanel {
   private shown: Shown = { view: "system" };
   private runIndex = 0;
   private coreRuns: CoreRun[] = [];
+  private prevCoreRuns: CoreRun[] = [];
   private runs: ScoreRun[] = [];
-  private prevRuns: ScoreRun[] = [];
-  private analyses: (Analysis | undefined)[] = [];
-  private prevAnalyses: (Analysis | undefined)[] = [];
+  private readonly scoreRunCache = new WeakMap<CoreRun, ScoreRun>();
+  private readonly analysisCache = new WeakMap<CoreRun, Analysis>();
   private stale = false;
 
   constructor(private readonly host: ScorePanelHost) {}
@@ -70,26 +70,41 @@ export class ScorePanel {
     this.send();
   }
 
+  private scoreRunFor(core: CoreRun): ScoreRun {
+    let cached = this.scoreRunCache.get(core);
+    if (!cached) {
+      cached = toScoreRun(core);
+      this.scoreRunCache.set(core, cached);
+    }
+    return cached;
+  }
+
+  private analyseCore(core: CoreRun): Analysis {
+    let cached = this.analysisCache.get(core);
+    if (!cached) {
+      cached = analyse(this.scoreRunFor(core));
+      this.analysisCache.set(core, cached);
+    }
+    return cached;
+  }
+
   private load(): void {
     this.coreRuns = [...this.host.runs()].sort((a, b) => ordinal(a.language, b.language) || ordinal(a.root, b.root));
-    this.runs = this.coreRuns.map(toScoreRun);
-    this.prevRuns = this.host.previousRuns().map(toScoreRun);
-    this.analyses = this.runs.map(() => undefined);
-    this.prevAnalyses = this.runs.map(() => undefined);
+    this.prevCoreRuns = this.host.previousRuns();
+    this.runs = this.coreRuns.map((r) => this.scoreRunFor(r));
     if (this.runIndex >= this.runs.length) this.runIndex = 0;
   }
 
   private analysisOf(index: number): Analysis | undefined {
-    if (!this.runs[index]) return undefined;
-    return (this.analyses[index] ??= analyse(this.runs[index]));
+    const core = this.coreRuns[index];
+    return core ? this.analyseCore(core) : undefined;
   }
 
   private previousOf(index: number): Analysis | undefined {
-    const run = this.runs[index];
-    if (!run) return undefined;
-    if (this.prevAnalyses[index] !== undefined) return this.prevAnalyses[index];
-    const match = this.prevRuns.find((p) => p.language === run.language && p.root === run.root);
-    return match ? (this.prevAnalyses[index] = analyse(match)) : undefined;
+    const core = this.coreRuns[index];
+    if (!core) return undefined;
+    const match = this.prevCoreRuns.find((p) => p.language === core.language && p.root === core.root);
+    return match ? this.analyseCore(match) : undefined;
   }
 
   private runLabels(): string[] {

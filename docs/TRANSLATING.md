@@ -6,10 +6,8 @@ Nomos speaks English and Russian. A new language is added in this repository, by
 
 | Text | English source | Translation |
 |---|---|---|
-| Strings of the Nomos extension (messages, tree, graph page) | calls of `t("…")` in `extension/src` | `extension/l10n/bundle.l10n.<lang>.json` |
+| Strings of the Nomos extension (Inspector, graph, Score, AI) | calls of `t("…")` in `extension/src` | `extension/l10n/bundle.l10n.<lang>.json` |
 | Menus, commands, settings of the extension | `extension/package.nls.json` | `extension/package.nls.<lang>.json` |
-| Nomos Score | `score/src`, `score/package.nls.json` | `score/l10n/bundle.l10n.<lang>.json`, `score/package.nls.<lang>.json` |
-| Nomos Agents | `agents/src`, `agents/package.nls.json` | `agents/l10n/bundle.l10n.<lang>.json`, `agents/package.nls.<lang>.json` |
 | Reports of the `ci` command | `ci/src` | `ci/l10n/bundle.l10n.<lang>.json` |
 | Rules, practices, texts of findings | `spec/rules/*.yaml`, `spec/practices.yaml` | for now only `l10n.ru` and `messages.<key>.ru`, see below |
 
@@ -27,7 +25,7 @@ Nomos speaks English and Russian. A new language is added in this repository, by
    npm run check-l10n
    ```
    A broken placeholder or a key nobody uses fails (`FAIL`). A string you have not translated yet only warns (`WARN`), so a partial translation can be sent too.
-5. Look at it: `code --locale ar` starts VS Code in your language; install the packages from `dist/` (`npm run package` in `extension`, `score`, `agents`) or run `npm run e2e` in `extension`.
+5. Look at it: `code --locale ar` starts VS Code in your language; install the packages from `dist/` (`npm run package` in `extension`) or run `npm run e2e` in `extension`.
 6. Open a pull request against `main`. Say which parts are translated and what you looked at.
 
 ## Limits today

@@ -180,7 +180,8 @@ test("the MCP server answers initialize, lists tools and prompts, and reports a 
   assert.deepEqual(prompts.result.prompts.map((p: any) => p.name), ["review", "performance", "architecture"]);
   const resources = handle({ jsonrpc: "2.0", id: 6, method: "resources/list" }, options) as any;
   assert.deepEqual(resources.result.resources.map((r: any) => r.uri), ["nomos://overview", "nomos://findings", "nomos://cycles", "nomos://diff", "nomos://score"]);
-  assert.equal(init.result.serverInfo.version, "0.1.4");
+  const pkgVersion = (JSON.parse(fs.readFileSync(path.resolve(__dirname, "..", "..", "package.json"), "utf8")) as { version: string }).version;
+  assert.equal(init.result.serverInfo.version, pkgVersion);
   const call = handle({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "nomos_overview", arguments: {} } }, options) as any;
   assert.equal(call.result.isError, true);
   assert.match(call.result.content[0].text, /run the Nomos analysis first/);

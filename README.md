@@ -2,25 +2,25 @@
 
 **English** · [Русский](README.ru.md)
 
-**Static inspection of code: statistics and observations, without verdicts.**
+**Architectural X-ray & structural context for developers and AI agents — 100% local, statistics and observations without verdicts.**
 
 Dependencies, metrics, algorithmic complexity, paradigms, patterns, clean code and basic security for **C#, Go, TypeScript, JavaScript, Python, Java, Kotlin and Ruby**.
 
-Every result is a heuristic. Each finding states how confident it is and why it was raised. Nomos gives statistics for a developer to read: there are no acceptance thresholds, no grades and no exit codes that depend on the number of findings.
+Every result is a heuristic. Each finding states how confident it is and why it was raised. Nomos gives statistics for a developer (or an AI coding agent via MCP / copied context) to read: there are no acceptance thresholds, no pass/fail grades and no exit codes that depend on the number of findings.
 
-![The dependency graph of the Nomos Score modules, drawn by Nomos](docs/images/graph-modules.png)
+![Directed layered dependency graph drawn by Nomos](docs/images/graph-modules.png)
 
 ## VS Code extensions
 
 | Extension | What it does |
 |---|---|
-| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | The core: Inspector, metrics above code, dependency graph, UML class diagrams, Score dashboards, built-in AI chat participants (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) and MCP server; English and Russian interface |
-| **Nomos: C#**, **Go**, **TypeScript and JavaScript**, **Python**, **Java**, **Kotlin**, **Ruby** | Language packs, one analyzer per language. The core offers the pack your project needs |
+| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | The unified core: interactive Inspector with smart onboarding and Git/confidence filters, Quick Fixes (`nomos-disable-next-line`), smart clickable CodeLens, directed layered dependency graph, UML class diagrams, built-in Score dashboards (**Overview** & **Graph analytics**), one-click **AI context**, built-in chat participants (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) and embedded MCP server; works 100% offline without AI; English and Russian UI |
+| **Nomos: C#**, **Go**, **TypeScript and JavaScript**, **Python**, **Java**, **Kotlin**, **Ruby** | Language packs, one native analyzer per language with incremental caching. The Inspector detects your workspace languages and offers missing packs in one click |
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/class-diagram.png" alt="A class diagram of one module"><br><sub>A class diagram of one module</sub></td>
-<td width="50%"><img src="docs/images/score-system.png" alt="The system dashboard of Nomos Score"><br><sub>Nomos Score: scores and key problems</sub></td>
+<td width="50%"><img src="docs/images/class-diagram.png" alt="A class diagram of one module"><br><sub>UML class diagram of one module</sub></td>
+<td width="50%"><img src="docs/images/score-system.png" alt="The system dashboard of Nomos Score"><br><sub>Nomos Score Overview: scores, key problems and jumps to code</sub></td>
 </tr>
 </table>
 

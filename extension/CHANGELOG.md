@@ -2,6 +2,20 @@
 
 The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are released together with the core and carry the same version.
 
+## 0.2.0
+
+- **Unified extension with built-in AI & MCP (D-073)**: merged chat participants (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) and the zero-dependency MCP server (now with `nomos_score` and `nomos://score`) into the core extension via `vscode.lm`, removed `@anthropic-ai/sdk`, and bundled with `esbuild`. Works 100% locally without AI; AI features are optional.
+- **Less noise by default**:
+  - Split the Score dashboard into **Overview** (scores, key problems with direct jumps to code, propagation hubs, module table) and **Graph analytics** (Martin's main sequence, Ca×Ce, core/periphery, percolation, blast radius).
+  - Non-OOP / utility modules without types are no longer penalized by `mainSequence` or flagged as "zone of pain" (`spec/score.md`).
+  - Smart clickable **CodeLens** (`nomos.codeLens: "notable"` by default) highlights only non-trivial functions and types and opens them in Score on click.
+  - Informational observations (`severity: "info"`, e.g. `PAT001..PAT007`) are hidden from editor diagnostics by default (`nomos.diagnostics.includeInfo`) and toggled on demand in the Inspector, alongside **High + medium** confidence and **Git changes** filters.
+- **From observations to action**:
+  - Editor **Quick Fixes** (`Ctrl+.`): suppress a finding with `nomos-disable-next-line <ruleId>` (reading comment syntax from VS Code language configuration), jump to graph or Score, copy AI context, or open chat.
+  - One-click **AI context** (copies compact structured Markdown for any AI agent) and **Ask AI** buttons in Score problem cards, Inspector findings, and the Graph relations panel.
+  - **Smart onboarding** in the empty Inspector: detects workspace languages before the first run and offers one-click installation for missing packs.
+- **Performance & cleanup**: lightweight `sidebar:file` updates on editor switch, 120 ms search debounce and pagination in the Inspector, `WeakMap` memoization in `ScorePanel`, filtered `extensions.onDidChange` listener, and removal of obsolete commands and legacy trees.
+
 ## 0.1.4
 
 - **Built-in Score dashboards (D-072)**: Nomos Score is now integrated directly into the core extension — system and module dashboards, key bottlenecks, Martin's main sequence, percolation and blast radius work out of the box, with double-click from the dependency graph and direct links to exact problem lines in code.

@@ -15,20 +15,18 @@ flowchart LR
   contracts["<b>contracts/</b><br/>JSON Schema, профиль SARIF"] -. форма вывода .-> analyzers
   conformance["<b>conformance/</b><br/>эталонные случаи"] -. проверяет .-> analyzers
   analyzers["<b>analyzers/&lt;язык&gt;</b><br/>C# · Go · TypeScript и JavaScript<br/>Python · Java · Kotlin · Ruby"]
-  analyzers -- "facts + SARIF" --> extension["<b>extension/</b><br/>ядро VS Code"]
+  analyzers -- "facts + SARIF" --> extension["<b>extension/</b><br/>ядро VS Code: Инспектор, граф, UML,<br/>Score, ИИ-чат и MCP"]
   analyzers -- "facts + SARIF" --> ci["<b>ci/</b><br/>отчёты без IDE"]
-  extension -- "NomosApi.onDidAnalyze" --> score["<b>score/</b><br/>Nomos Score"]
-  extension -- "NomosApi.onDidAnalyze" --> agents["<b>agents/</b><br/>Nomos Agents и MCP"]
 
   classDef law fill:#2d6a4f22,stroke:#2d6a4f
   classDef analyzer fill:#1d4ed822,stroke:#1d4ed8
   classDef view fill:#b4530922,stroke:#b45309
   class spec,contracts,conformance law
   class analyzers analyzer
-  class extension,ci,score,agents view
+  class extension,ci view
 ```
 
-Зелёное — общий закон для всех языков, синее — анализаторы, оранжевое — то, что только показывает результат. Единственные связи между частями — файлы в `contracts/` и текст в `spec/`. Расширение не знает, как устроен анализатор; анализатор не знает о расширении. Score и Agents получают результат от ядра и в анализаторы не заглядывают. О каждой части подробнее — разделы ниже: [контракты](#контракты), [правила и метрики](#правила-и-метрики), [conformance](../conformance/README.ru.md), [запуск без IDE](#запуск-без-ide), [расширение](#расширение-vs-code).
+Зелёное — общий закон для всех языков, синее — анализаторы, оранжевое — то, что только показывает результат. Единственные связи между частями — файлы в `contracts/` и текст в `spec/`. Расширение не знает, как устроен анализатор; анализатор не знает о расширении. Панели Score (D-072) и модули ИИ/MCP (D-073) встроены в `extension/` и работают с теми же контрактами facts и SARIF, не зная языков. О каждой части подробнее — разделы ниже: [контракты](#контракты), [правила и метрики](#правила-и-метрики), [conformance](../conformance/README.ru.md), [запуск без IDE](#запуск-без-ide), [расширение](#расширение-vs-code).
 
 ### Анализаторы
 

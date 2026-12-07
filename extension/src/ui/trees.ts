@@ -1,10 +1,8 @@
-import path from "node:path";
 import * as vscode from "vscode";
 import { describeSkip, paradigmName, ruleTitle } from "../core/l10n";
 import type { CatalogRule, Translate } from "../core/l10n";
 import type { AnalysisRun, Evidence, Finding, Module, SkippedRule } from "../core/model";
-import { confidenceText, describeFinding, fileContext, filterFindings, formatMetrics, groupFindings, groupFindingsBy, groupSkipped, summarizeStyles } from "../core/views";
-import type { FindingsFilter, FindingsGroupBy } from "../core/views";
+import { groupSkipped, summarizeStyles } from "../core/views";
 
 export interface ModuleRef { language: string; root: string; module: string }
 type Node = vscode.TreeItem & { children?: Node[]; moduleRef?: ModuleRef };
@@ -52,134 +50,6 @@ class Tree implements vscode.TreeDataProvider<Node> {
 
   getChildren(element?: Node): Node[] {
     return element ? element.children ?? [] : this.roots;
-  }
-}
-
-const levelIcons: Record<Finding["level"], string> = { error: "error", warning: "warning", note: "info" };
-
-/** Categories of spec/rules; the English names are the ids, as before. */
-function categoryName(category: string, t: Translate): string {
-  const names: Record<string, string> = {
-    Algorithms: t("Algorithms"), CleanCode: t("CleanCode"), Design: t("Design"), Maintainability: t("Maintainability"),
-    Paradigm: t("Paradigm"), Patterns: t("Patterns"), Principles: t("Principles"), Security: t("Security"), Other: t("Other"),
-  };
-  return names[category] ?? category;
-}
-
-function findingNode(run: AnalysisRun, finding: Finding, t: Translate): Node {
-  const item = leaf(finding.message, `${finding.ruleId} · ${confidenceText(finding.confidence, t)}`, describeFinding(finding, t));
-  item.iconPath = new vscode.ThemeIcon(levelIcons[finding.level]);
-  item.command = {
-    command: "vscode.open",
-    title: t("Open"),
-    arguments: [vscode.Uri.file(path.join(run.root, finding.file)), { selection: locationOf(finding).range }],
-  };
-  return item;
-}
-
-/** Context of the active editor file: its module, cycle status, quick actions and file findings (Stage 21). */
-export class CurrentFileTree extends Tree {
-  update(runs: AnalysisRun[], activeFile: string | undefined, { t }: TreeTexts, scoreCommand: string | undefined): void {
-    if (!runs.length) {
-      this.refresh([]);
-      return;
-    }
-    const ctx = activeFile ? fileContext(runs, (root) => path.relative(root, activeFile)) : undefined;
-    if (!ctx) {
-      const hint = leaf(t("Open a file from the analyzed workspace"));
-      hint.iconPath = new vscode.ThemeIcon("info");
-      this.refresh([hint]);
-      return;
-    }
-    const items: Node[] = [];
-    if (ctx.module) {
-      const mod = leaf(ctx.module.name, formatMetrics(ctx.module.metrics, undefined, t) || ctx.run.language, `${ctx.module.id} (${ctx.run.language})`);
-      mod.iconPath = new vscode.ThemeIcon("symbol-namespace");
-      mod.contextValue = "nomos.module";
-      mod.moduleRef = { language: ctx.run.language, root: ctx.run.root, module: ctx.module.id };
-      items.push(mod);
-    }
-    const fileItem = leaf(
-      path.basename(ctx.file),
-      t("{0} LOC · {1} types · {2} functions", ctx.loc ?? 0, ctx.types, ctx.functions),
-      ctx.file,
-    );
-    fileItem.iconPath = new vscode.ThemeIcon("file-code");
-    items.push(fileItem);
-
-    if (ctx.inCycle) {
-      const cyc = leaf(t("In a module cycle"));
-      cyc.iconPath = new vscode.ThemeIcon("warning");
-      items.push(cyc);
-    }
-
-    if (ctx.module) {
-      const graphAction = leaf(t("Show on graph"));
-      graphAction.iconPath = new vscode.ThemeIcon("type-hierarchy");
-      graphAction.command = {
-        command: "nomos.revealInGraph",
-        title: t("Show on graph"),
-        arguments: [{ language: ctx.run.language, module: ctx.module.id }],
-      };
-      items.push(graphAction);
-
-      if (scoreCommand) {
-        const scoreAction = leaf(t("Open in Score"));
-        scoreAction.iconPath = new vscode.ThemeIcon("dashboard");
-        scoreAction.command = {
-          command: scoreCommand,
-          title: t("Open in Score"),
-          arguments: [{ language: ctx.run.language, root: ctx.run.root, role: "module", id: ctx.module.id }],
-        };
-        items.push(scoreAction);
-      }
-    }
-
-    if (!ctx.findings.length) {
-      const none = leaf(t("No findings in this file"));
-      none.iconPath = new vscode.ThemeIcon("check");
-      items.push(none);
-    } else {
-      const list = branch(t("File findings"), String(ctx.findings.length), ctx.findings.map((f) => findingNode(ctx.run, f, t)), "list-unordered");
-      list.collapsibleState = vscode.TreeItemCollapsibleState.Expanded;
-      items.push(list);
-    }
-    this.refresh(items);
-  }
-}
-
-/** All findings with switchable grouping (module / file / category / rule) and level/confidence filters (Stage 21). */
-export class FindingsTree extends Tree {
-  update(runs: AnalysisRun[], texts: TreeTexts, groupBy: FindingsGroupBy = "module", filter: FindingsFilter = {}): void {
-    const { t } = texts;
-    const titles = new Map(runs.flatMap((run) => Object.entries(run.ruleTitles ?? {})));
-    if (groupBy === "module") {
-      this.refresh(runs.flatMap((run) => groupFindings(filterFindings(run.findings, filter)).map((module) => {
-        const metrics = run.facts.modules.find((m) => m.id === module.module)?.metrics;
-        const categories = module.categories.map((c) => branch(categoryName(c.key, t), String(c.items.length), c.items.map((f) => findingNode(run, f, t))));
-        const node = branch(module.module, String(module.total), categories, "symbol-namespace");
-        node.contextValue = "nomos.module";
-        node.moduleRef = { language: run.language, root: run.root, module: module.module };
-        if (metrics) node.tooltip = formatMetrics(metrics, undefined, t);
-        return node;
-      })));
-      return;
-    }
-    this.refresh(runs.flatMap((run) => groupFindingsBy(filterFindings(run.findings, filter), groupBy).map((group) => {
-      const children = group.items.map((f) => findingNode(run, f, t));
-      if (groupBy === "file") {
-        const node = branch(path.basename(group.key), `${group.items.length} · ${path.dirname(group.key) === "." ? "" : path.dirname(group.key)}`.replace(/ · $/, ""), children, "file-code");
-        node.tooltip = group.key;
-        return node;
-      }
-      if (groupBy === "category") {
-        return branch(categoryName(group.key, t), String(group.items.length), children, "tag");
-      }
-      const title = ruleTitle(group.key, texts.rules, t.locale, titles.get(group.key));
-      const node = branch(group.key, title ? `${title} · ${group.items.length}` : String(group.items.length), children, "law");
-      node.tooltip = title ? `${group.key}: ${title}` : group.key;
-      return node;
-    })));
   }
 }
 

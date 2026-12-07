@@ -16,7 +16,7 @@ import { PracticesFileName, choiceToStore, describePractices, practiceText, read
 import { WorkspaceFileName, analyze, readWorkspace, writePractices } from "./core/runner";
 import type { Manifest } from "./core/runner";
 import { confidenceText, fileContext, findModuleTarget, lensesFor, resolveCodeLensMode } from "./core/views";
-import type { FindingsFilter, FindingsGroupBy, RevealTarget } from "./core/views";
+import type { RevealTarget } from "./core/views";
 import { exportClassDiagram } from "./ui/exportDiagram";
 import type { DiagramTarget } from "./ui/exportDiagram";
 import { openGraphWindow, refreshGraph, revealModuleInGraph, showGraph } from "./ui/graphPanel";
@@ -52,6 +52,13 @@ function diagnosticSeverity(finding: Finding): vscode.DiagnosticSeverity | undef
     case "level": return severities[finding.level];
     default: return vscode.DiagnosticSeverity.Hint;
   }
+}
+
+function registrySignature(reg: Registry): string {
+  return reg.analyzers
+    .map((a) => `${a.language}\u0000${a.folder ?? ""}\u0000${a.command.join("\u0001")}`)
+    .sort()
+    .join("\n");
 }
 
 function workspaceFolders(): string[] {
@@ -148,8 +155,6 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
   status.command = "nomos.analyze";
   const paradigms = new ParadigmsTree();
-  let groupBy: FindingsGroupBy = "module";
-  let findingsFilter: FindingsFilter = {};
   const t = interfaceTranslator();
   const lenses = new MetricLens(() => runs, t);
   let detectedPacks: DetectedPack[] = [];
@@ -274,6 +279,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     const extensions = vscode.extensions.all.map((e) => ({ id: e.id, extensionPath: e.extensionPath, packageJSON: e.packageJSON as unknown }));
     return collectRegistry(extensions, readRegistry(bundleFolder), bundleFolder);
   }
+  let lastRegistryKey = registrySignature(registry());
 
   async function installLanguagePack(packId: string): Promise<void> {
     try {
@@ -308,7 +314,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       }
     }
     detectedPacks = [...merged.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    if (!runs.length) refreshCurrentFile();
+    if (!runs.length) refreshSidebar();
   }
 
   /** Offers the known packs whose files the folder has; each pack once a session, never after "Don't ask again". */
@@ -379,16 +385,26 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     return inspectCommand(vscode.extensions.all.map((e) => ({ id: e.id, extensionPath: e.extensionPath, packageJSON: e.packageJSON as unknown })));
   }
 
-  function refreshCurrentFile(): void {
+  function activeEditorPath(): string | undefined {
+    return vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor.document.uri.fsPath : undefined;
+  }
+
+  function updateFileContext(active: string | undefined): void {
     void vscode.commands.executeCommand("setContext", "nomos.hasScore", true);
-    const active = vscode.window.activeTextEditor?.document.uri.scheme === "file" ? vscode.window.activeTextEditor.document.uri.fsPath : undefined;
     const hasFileModule = Boolean(active && fileContext(runs, (root) => path.relative(root, active))?.module);
     void vscode.commands.executeCommand("setContext", "nomos.hasFileModule", hasFileModule);
+  }
+
+  function refreshSidebar(): void {
+    const active = activeEditorPath();
+    updateFileContext(active);
     sidebar.update(runs, active, lastDeltas, stale, true, t, runs.length ? undefined : { packs: detectedPacks });
   }
 
-  function refreshFindingsView(): void {
-    refreshCurrentFile();
+  function refreshCurrentFile(): void {
+    const active = activeEditorPath();
+    updateFileContext(active);
+    sidebar.updateCurrentFile(runs, active, t);
   }
 
   function snapshotGlobs(): Record<string, string[]> {
@@ -479,8 +495,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
 
   function publish(planned = runs.length): void {
     showDiagnostics();
-    refreshCurrentFile();
-    refreshFindingsView();
+    refreshSidebar();
     paradigms.update(runs, texts);
     lenses.refresh();
     refreshGraph();
@@ -692,7 +707,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     } else if (runs.length) {
       stale = true;
       updateStatus();
-      refreshCurrentFile();
+      refreshSidebar();
     }
   }
 
@@ -726,41 +741,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
 
   // Opening the side bar starts nothing: the analysis and the graph run only from their buttons (D-042).
   const sidebarRegistration = vscode.window.registerWebviewViewProvider("nomos.sidebar", sidebar, { webviewOptions: { retainContextWhenHidden: true } });
-  refreshCurrentFile();
-
-  async function chooseGrouping(): Promise<void> {
-    const items: (vscode.QuickPickItem & { value: FindingsGroupBy })[] = [
-      { label: t("By module"), value: "module", description: groupBy === "module" ? t("current") : undefined },
-      { label: t("By file"), value: "file", description: groupBy === "file" ? t("current") : undefined },
-      { label: t("By category"), value: "category", description: groupBy === "category" ? t("current") : undefined },
-      { label: t("By rule"), value: "rule", description: groupBy === "rule" ? t("current") : undefined },
-    ];
-    const picked = await vscode.window.showQuickPick(items, { title: t("Group findings") });
-    if (!picked) return;
-    groupBy = picked.value;
-    refreshFindingsView();
-  }
-
-  async function chooseFilter(): Promise<void> {
-    type Entry = vscode.QuickPickItem & { kindType: "level" | "confidence"; value: string };
-    const activeLevels = new Set(findingsFilter.levels ?? []);
-    const activeConf = new Set(findingsFilter.confidences ?? []);
-    const items: Entry[] = [
-      { label: t("error"), kindType: "level", value: "error", description: t("level"), picked: activeLevels.has("error") },
-      { label: t("warning"), kindType: "level", value: "warning", description: t("level"), picked: activeLevels.has("warning") },
-      { label: t("info"), kindType: "level", value: "note", description: t("level"), picked: activeLevels.has("note") },
-      { label: confidenceText("high", t), kindType: "confidence", value: "high", description: t("confidence"), picked: activeConf.has("high") },
-      { label: confidenceText("medium", t), kindType: "confidence", value: "medium", description: t("confidence"), picked: activeConf.has("medium") },
-      { label: confidenceText("low", t), kindType: "confidence", value: "low", description: t("confidence"), picked: activeConf.has("low") },
-    ];
-    const picked = await vscode.window.showQuickPick(items, { canPickMany: true, title: t("Filter findings"), placeHolder: t("Leave all unticked to show every finding") });
-    if (!picked) return;
-    findingsFilter = {
-      levels: picked.filter((i) => i.kindType === "level").map((i) => i.value as Finding["level"]),
-      confidences: picked.filter((i) => i.kindType === "confidence").map((i) => i.value as Finding["confidence"]),
-    };
-    refreshFindingsView();
-  }
+  refreshSidebar();
 
   function extractModuleRef(arg: unknown): ModuleRef | undefined {
     if (!arg || typeof arg !== "object") return undefined;
@@ -800,8 +781,6 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     vscode.commands.registerCommand("nomos.choosePractices", choosePractices),
     vscode.commands.registerCommand("nomos.settings", () => showSettingsMenu(context.extension.id)),
     vscode.commands.registerCommand("nomos.exportClassDiagram", (target?: DiagramTarget) => exportClassDiagram(runs, target)),
-    vscode.commands.registerCommand("nomos.groupFindings", chooseGrouping),
-    vscode.commands.registerCommand("nomos.filterFindings", chooseFilter),
     vscode.commands.registerCommand("nomos.revealInGraph", (arg?: unknown) => {
       const ref = extractModuleRef(arg);
       const explicit: RevealTarget | undefined = ref
@@ -829,8 +808,10 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     }),
     // A language pack installed, removed, enabled or disabled changes what can run (D-062).
     vscode.extensions.onDidChange(() => {
+      const nextKey = registrySignature(registry());
+      if (nextKey === lastRegistryKey) return;
+      lastRegistryKey = nextKey;
       if (!runs.length) void refreshOnboarding();
-      refreshCurrentFile();
       if (analyzed && !running) void analyzeAll();
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {

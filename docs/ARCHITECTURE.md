@@ -15,20 +15,18 @@ flowchart LR
   contracts["<b>contracts/</b><br/>JSON Schema, SARIF profile"] -. output shape .-> analyzers
   conformance["<b>conformance/</b><br/>reference cases"] -. checks .-> analyzers
   analyzers["<b>analyzers/&lt;language&gt;</b><br/>C# · Go · TypeScript and JavaScript<br/>Python · Java · Kotlin · Ruby"]
-  analyzers -- "facts + SARIF" --> extension["<b>extension/</b><br/>the VS Code core"]
+  analyzers -- "facts + SARIF" --> extension["<b>extension/</b><br/>VS Code core: Inspector, Graph, UML,<br/>Score dashboards, AI chat & MCP"]
   analyzers -- "facts + SARIF" --> ci["<b>ci/</b><br/>reports without an IDE"]
-  extension -- "NomosApi.onDidAnalyze" --> score["<b>score/</b><br/>Nomos Score"]
-  extension -- "NomosApi.onDidAnalyze" --> agents["<b>agents/</b><br/>Nomos Agents and MCP"]
 
   classDef law fill:#2d6a4f22,stroke:#2d6a4f
   classDef analyzer fill:#1d4ed822,stroke:#1d4ed8
   classDef view fill:#b4530922,stroke:#b45309
   class spec,contracts,conformance law
   class analyzers analyzer
-  class extension,ci,score,agents view
+  class extension,ci view
 ```
 
-Green is the law shared by all languages, blue the analyzers, orange what only shows the result. The only links between the parts are the files in `contracts/` and the text in `spec/`. The extension does not know how an analyzer works; an analyzer does not know about the extension. Score and Agents get the result from the core and never look into the analyzers. Each part is described below: [contracts](#contracts), [rules and metrics](#rules-and-metrics), [conformance](../conformance/README.md), [running without an IDE](#running-without-an-ide), [the extension](#the-vs-code-extension).
+Green is the law shared by all languages, blue the analyzers, orange what only shows the result. The only links between the parts are the files in `contracts/` and the text in `spec/`. The extension does not know how an analyzer works; an analyzer does not know about the extension. Score dashboards (D-072) and AI/MCP modules (D-073) live inside `extension/` and consume the same contract facts and SARIF without knowing any language. Each part is described below: [contracts](#contracts), [rules and metrics](#rules-and-metrics), [conformance](../conformance/README.md), [running without an IDE](#running-without-an-ide), [the extension](#the-vs-code-extension).
 
 ### Analyzers
 

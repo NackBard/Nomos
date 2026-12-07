@@ -204,6 +204,7 @@ function sidebarHtml(nonce: string, scriptUri: string, locale: Locale): string {
   .foot-actions { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .why-btn { border: 0; background: transparent; color: var(--vscode-textLink-foreground); font: inherit; font-size: 10.5px; padding: 0; cursor: pointer; flex-shrink: 0; }
   .why-btn:hover { text-decoration: underline; }
+  .show-more { width: 100%; margin-top: 4px; }
   .muted { color: var(--vscode-descriptionForeground); font-size: 12px; text-align: center; padding: 14px 8px; }
 </style>
 </head>
@@ -217,6 +218,7 @@ function sidebarHtml(nonce: string, scriptUri: string, locale: Locale): string {
 export class SidebarViewProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private payload: SidebarPayload | undefined;
+  private gitByRoot = new Map<string, Set<string>>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -275,6 +277,35 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     this.push();
   }
 
+  private buildCurrentFile(runs: AnalysisRun[], activeFile: string | undefined, t: Translate): SidebarFileInfo | undefined {
+    const ctx = activeFile && runs.length ? fileContext(runs, (root) => path.relative(root, activeFile)) : undefined;
+    if (!ctx) return undefined;
+    return {
+      file: ctx.file,
+      name: path.basename(ctx.file),
+      language: ctx.run.language,
+      root: ctx.run.root,
+      module: ctx.module?.id,
+      moduleName: ctx.module?.name,
+      moduleMetrics: ctx.module ? formatMetrics(ctx.module.metrics, undefined, t) : undefined,
+      loc: ctx.loc ?? 0,
+      types: ctx.types,
+      functions: ctx.functions,
+      inCycle: ctx.inCycle,
+      findings: ctx.findings.map((f) => toItem(ctx.run, f, t, this.gitByRoot.get(ctx.run.root))),
+    };
+  }
+
+  /** Lightweight update on active editor switch: sends only currentFile without re-running git or resending all findings. */
+  updateCurrentFile(runs: AnalysisRun[], activeFile: string | undefined, t: Translate): void {
+    if (!this.payload) return;
+    const currentFile = this.buildCurrentFile(runs, activeFile, t);
+    this.payload = { ...this.payload, currentFile };
+    if (this.view) {
+      void this.view.webview.postMessage({ type: "sidebar:file", currentFile });
+    }
+  }
+
   update(
     runs: AnalysisRun[],
     activeFile: string | undefined,
@@ -285,23 +316,8 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
     onboarding?: SidebarOnboarding,
   ): void {
     const git = runs.length ? collectGitChangedFiles(runs) : { available: false, byRoot: new Map<string, Set<string>>() };
-    const ctx = activeFile && runs.length ? fileContext(runs, (root) => path.relative(root, activeFile)) : undefined;
-    const currentFile: SidebarFileInfo | undefined = ctx
-      ? {
-          file: ctx.file,
-          name: path.basename(ctx.file),
-          language: ctx.run.language,
-          root: ctx.run.root,
-          module: ctx.module?.id,
-          moduleName: ctx.module?.name,
-          moduleMetrics: ctx.module ? formatMetrics(ctx.module.metrics, undefined, t) : undefined,
-          loc: ctx.loc ?? 0,
-          types: ctx.types,
-          functions: ctx.functions,
-          inCycle: ctx.inCycle,
-          findings: ctx.findings.map((f) => toItem(ctx.run, f, t, git.byRoot.get(ctx.run.root))),
-        }
-      : undefined;
+    this.gitByRoot = git.byRoot;
+    const currentFile = this.buildCurrentFile(runs, activeFile, t);
 
     const allFindings = runs
       .flatMap((run) => run.findings.map((f) => toItem(run, f, t, git.byRoot.get(run.root))))
@@ -361,6 +377,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
         askAiTip: t("Open VS Code Chat with Nomos AI assistant"),
         added: t("+{0} new"),
         resolved: t("−{0} resolved"),
+        showMore: t("Show more ({0} remaining)"),
       },
     };
     this.push();
@@ -368,6 +385,6 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
 
   private push(): void {
     if (!this.view || !this.payload) return;
-    void this.view.webview.postMessage({ type: "sidebar", data: this.payload });
+    void this.view.webview.postMessage({ type: "sidebar:data", data: this.payload });
   }
 }

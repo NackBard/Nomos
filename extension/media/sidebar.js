@@ -3,6 +3,7 @@
   const vscode = acquireVsCodeApi();
   const app = document.getElementById("app");
 
+  const PAGE_SIZE = 50;
   let data = null;
   let activeTab = "file";
   let levelFilter = "all";
@@ -11,6 +12,8 @@
   let gitOnly = false;
   let groupBy = "file";
   let query = "";
+  let visibleLimit = PAGE_SIZE;
+  let searchTimer = null;
   const collapsed = new Set();
   const expandedWhy = new Set();
 
@@ -217,6 +220,7 @@
       el("span", { class: "tab-count" }, btn, count);
       btn.addEventListener("click", () => {
         activeTab = id;
+        visibleLimit = PAGE_SIZE;
         render();
       });
     }
@@ -232,7 +236,12 @@
     const search = el("input", { id: "nomos-search", class: "search", type: "search", placeholder: S.searchPlaceholder, value: query }, controls);
     search.addEventListener("input", () => {
       query = search.value;
-      render();
+      visibleLimit = PAGE_SIZE;
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchTimer = null;
+        render();
+      }, 120);
     });
 
     const filterRow = el("div", { class: "filter-row" }, controls);
@@ -240,6 +249,7 @@
       const p = el("button", { class: `pill${levelFilter === lvl ? " active" : ""}`, type: "button" }, filterRow, label);
       p.addEventListener("click", () => {
         levelFilter = lvl;
+        visibleLimit = PAGE_SIZE;
         render();
       });
     }
@@ -252,6 +262,7 @@
       }
       sel.addEventListener("change", () => {
         groupBy = sel.value;
+        visibleLimit = PAGE_SIZE;
         render();
       });
     }
@@ -260,12 +271,14 @@
     const confPill = el("button", { class: `pill${highMedOnly ? " active" : ""}`, type: "button" }, extraRow, S.highMedConfidence);
     confPill.addEventListener("click", () => {
       highMedOnly = !highMedOnly;
+      visibleLimit = PAGE_SIZE;
       render();
     });
     if (data.gitAvailable) {
       const gitPill = el("button", { class: `pill${gitOnly ? " active" : ""}`, type: "button" }, extraRow, S.gitChangesOnly);
       gitPill.addEventListener("click", () => {
         gitOnly = !gitOnly;
+        visibleLimit = PAGE_SIZE;
         render();
       });
     }
@@ -275,22 +288,25 @@
       const infoPill = el("button", { class: `pill${showInfo ? " active" : ""}`, type: "button" }, extraRow, fill(S.showInfoPatterns, infoCount));
       infoPill.addEventListener("click", () => {
         showInfo = !showInfo;
+        visibleLimit = PAGE_SIZE;
         render();
       });
     }
 
-    // Findings list
+    // Findings list (paginated to keep DOM fast on large repositories)
     const visible = filterList(source);
+    const page = visible.slice(0, visibleLimit);
+    const remaining = visible.length - page.length;
     const list = el("div", { class: "list" }, app);
 
     if (!visible.length) {
       const hasActiveFilter = Boolean(query) || levelFilter !== "all" || highMedOnly || gitOnly;
       el("div", { class: "muted" }, list, activeTab === "file" && !hasActiveFilter ? S.noFileFindings : S.noFindings);
     } else if (activeTab === "file") {
-      for (const f of visible) renderFindingCard(list, f, S, false);
+      for (const f of page) renderFindingCard(list, f, S, false);
     } else {
       const groups = new Map();
-      for (const f of visible) {
+      for (const f of page) {
         const k = groupKeyOf(f);
         let arr = groups.get(k);
         if (!arr) groups.set(k, (arr = []));
@@ -313,6 +329,14 @@
       }
     }
 
+    if (remaining > 0) {
+      const more = el("button", { class: "btn btn-secondary show-more", type: "button" }, list, fill(S.showMore, remaining));
+      more.addEventListener("click", () => {
+        visibleLimit += PAGE_SIZE;
+        render();
+      });
+    }
+
     if (keepSearchFocus) {
       const next = document.getElementById("nomos-search");
       if (next) {
@@ -323,9 +347,16 @@
   }
 
   window.addEventListener("message", (event) => {
-    if (event.data.type !== "sidebar") return;
-    data = event.data.data;
-    render();
+    const msg = event.data;
+    if (msg.type === "sidebar:data" || msg.type === "sidebar") {
+      data = msg.data;
+      visibleLimit = PAGE_SIZE;
+      render();
+    } else if (msg.type === "sidebar:file" && data) {
+      data = { ...data, currentFile: msg.currentFile };
+      if (activeTab === "file") visibleLimit = PAGE_SIZE;
+      render();
+    }
   });
   vscode.postMessage({ type: "ready" });
 })();

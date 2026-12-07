@@ -2,7 +2,7 @@
   "name": "nomos",
   "displayName": "Nomos",
   "description": "%description%",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "publisher": "honestarchitector",
   "repository": {
     "type": "git",
@@ -181,18 +181,6 @@
         "category": "Nomos"
       },
       {
-        "command": "nomos.groupFindings",
-        "title": "%command.groupFindings%",
-        "icon": "$(list-tree)",
-        "category": "Nomos"
-      },
-      {
-        "command": "nomos.filterFindings",
-        "title": "%command.filterFindings%",
-        "icon": "$(filter)",
-        "category": "Nomos"
-      },
-      {
         "command": "nomos.revealInGraph",
         "title": "%command.revealInGraph%",
         "icon": "$(type-hierarchy)",
@@ -269,18 +257,6 @@
           "command": "nomos.settings",
           "when": "view == nomos.sidebar",
           "group": "navigation"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "nomos.revealInGraph",
-          "when": "viewItem == nomos.module",
-          "group": "inline@1"
-        },
-        {
-          "command": "nomos.openModuleScore",
-          "when": "viewItem == nomos.module && nomos.hasScore",
-          "group": "inline@2"
         }
       ],
       "editor/title": [
