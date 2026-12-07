@@ -139,3 +139,25 @@ jobs:
           $env:VSCODE_EXE = "$env:RUNNER_TEMP\vscode\Code.exe"
           npm run e2e -- "$env:RUNNER_TEMP\sample" --packs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+      - name: Publish GitHub Release with VSIX packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.vsix --clobber
+          else
+            gh release create "$TAG" dist/*.vsix --title "Nomos $TAG" --generate-notes
+          fi

@@ -85,6 +85,7 @@ jobs:
         run: |
           npm ci
           npm run typecheck
+          npm run build
           npm test
       - name: Report on this repository
         run: node ci/src/cli.ts --workspace nomos.json --out .nomos
