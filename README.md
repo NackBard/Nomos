@@ -4,7 +4,7 @@
 
 **Architectural X-ray & structural context for developers and AI agents — 100% local, statistics and observations without verdicts.**
 
-Dependencies, metrics, algorithmic complexity, paradigms, patterns, clean code and basic security for **C#, Go, TypeScript, JavaScript, Python, Java, Kotlin and Ruby**.
+Dependencies, metrics, algorithmic complexity, paradigms, concurrency (`CON001–CON006`), patterns, clean code and basic security for **C#, Go, TypeScript, JavaScript, Python, Java, Kotlin and Ruby**.
 
 Every result is a heuristic. Each finding states how confident it is and why it was raised. Nomos gives statistics for a developer (or an AI coding agent via MCP / copied context) to read: there are no acceptance thresholds, no pass/fail grades and no exit codes that depend on the number of findings.
 
@@ -14,13 +14,16 @@ Every result is a heuristic. Each finding states how confident it is and why it 
 
 | Extension | What it does |
 |---|---|
-| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | The unified core: interactive Inspector with smart onboarding and Git/confidence filters, Quick Fixes (`nomos-disable-next-line`), smart clickable CodeLens, directed layered dependency graph, UML class diagrams, built-in Score dashboards (**Overview** & **Graph analytics**), one-click **AI context**, built-in chat participants (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) and embedded MCP server; works 100% offline without AI; English and Russian UI |
-| **Nomos: C#**, **Go**, **TypeScript and JavaScript**, **Python**, **Java**, **Kotlin**, **Ruby** | Language packs, one native analyzer per language with incremental caching. The Inspector detects your workspace languages and offers missing packs in one click |
+| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | The unified core: interactive Inspector with smart onboarding and Git/confidence filters, Quick Fixes (`nomos-disable-next-line`), smart clickable CodeLens, de-cluttered directed dependency graph & opt-in **DSM matrix**, UML class diagrams, built-in Score dashboards (**Overview** & **Graph analytics**), one-click **AI context**, built-in chat participants (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) and embedded MCP server; works 100% offline without AI; English and Russian UI |
+| **Nomos: C#**, **Go**, **TypeScript and JavaScript**, **Python**, **Java**, **Kotlin**, **Ruby** | Language packs, one native analyzer per language with incremental caching and concurrency heuristics (`CON001–CON006`). The Inspector detects your workspace languages and offers missing packs in one click |
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/class-diagram.png" alt="A class diagram of one module"><br><sub>UML class diagram of one module</sub></td>
+<td width="50%"><img src="docs/images/dsm-matrix.png" alt="Dependency Structure Matrix (DSM) in Nomos"><br><sub>Dependency Structure Matrix (DSM) for large projects</sub></td>
 <td width="50%"><img src="docs/images/score-system.png" alt="The system dashboard of Nomos Score"><br><sub>Nomos Score Overview: scores, key problems and jumps to code</sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/images/class-diagram.png" alt="A class diagram of one module"><br><sub>UML class diagram of one module</sub></td>
 </tr>
 </table>
 
@@ -89,7 +92,7 @@ More on the harness and its commands is in [conformance/README.md](conformance/R
 Add architectural delta comments to pull requests (Score delta, new/gone module cycles, new blast-radius hubs, new high-confidence findings — no blocking verdicts):
 
 ```yaml
-- uses: NackBard/Nomos@v0.2.0
+- uses: NackBard/Nomos@v0.3.0
   with:
     locale: en # or ru
 ```

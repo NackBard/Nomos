@@ -1,6 +1,6 @@
 {
   "name": "nomos-ci",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "license": "MIT",
   "description": "Runs Nomos analyzers without an IDE: auto-discovers languages, writes facts, SARIF, reports, architectural score deltas and PR comments.",

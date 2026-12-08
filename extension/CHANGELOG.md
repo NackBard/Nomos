@@ -2,6 +2,18 @@
 
 The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are released together with the core and carry the same version.
 
+## 0.3.0
+
+- **Concurrency analysis (`concurrency` paradigm, `CON001–CON006`, D-075)**:
+  - All 8 languages (C#, Go, TypeScript, JavaScript, Python, Java, Kotlin, Ruby) now detect concurrency evidence (`conc.async`, `conc.threads`, `conc.channels`, `conc.locks`, `conc.reactive`) and activate the `concurrency` paradigm when asynchronous, multithreaded, channel-based, or reactive constructs are present.
+  - Added the **Concurrency** practice and 6 honest heuristic rules (with `confidence`, explanations, and `skippedRules` where a language model does not apply): `CON001` (blocking call inside async), `CON002` (fire-and-forget / unobserved background task), `CON003` (sequential `await` in loop or holding a lock across `await`/I/O), `CON004` (shared mutable state in a concurrent module), `CON005` (unmanaged reactive subscription), and `CON006` (missing cancellation token / context propagation).
+- **Dependency graph de-cluttering & opt-in DSM matrix**:
+  - Added graph de-cluttering controls: **Hide transitive edges** (preserving cycles), **Hide utility hubs** (high fan-in / low fan-out modules), **Ego-graph focus** (`All` / `1 hop` / `2 hops` / `Blast Radius`), selective per-folder collapse in compact mode, and enhanced dimming on dense graphs.
+  - Added **Dependency Structure Matrix (DSM)** view for large projects: modules ordered topologically by layer with forward links below the diagonal and cycle/feedback edges highlighted above it, plus search and navigation to code, Score, and graph.
+  - Controlled via general VS Code settings and **Nomos: Settings** (`nomos.graph.viewMode`: `auto` / `graph` / `dsm`, `nomos.graph.dsmThreshold`: default `40`). In `auto` mode, large projects prompt before rendering so you can choose DSM or keep the graph.
+- **Standalone CI CLI (`nomos-ci`) & GitHub Action (D-074)**:
+  - Zero-config `nomos-ci` CLI and Composite GitHub Action (`action.yml`) that auto-discover workspace languages and post architectural delta PR comments (Score delta, new/resolved cycles, new blast-radius hubs, new high-confidence findings) without blocking verdicts.
+
 ## 0.2.0
 
 - **Unified extension with built-in AI & MCP (D-073)**: merged chat participants (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) and the zero-dependency MCP server (now with `nomos_score` and `nomos://score`) into the core extension via `vscode.lm`, removed `@anthropic-ai/sdk`, and bundled with `esbuild`. Works 100% locally without AI; AI features are optional.
