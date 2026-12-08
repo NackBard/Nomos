@@ -22,7 +22,7 @@ object Facts {
         }
         return Json.of(
             "name" to NAME, "language" to Config.LANGUAGE, "version" to VERSION, "schemaVersion" to MANIFEST_VERSION,
-            "paradigms" to listOf("functional", "oop", "structural"),
+            "paradigms" to listOf("concurrency", "functional", "oop", "structural"),
             "files" to listOf("**/*.kt"),
             // No type checker runs: names are resolved over the project's declarations (D-059).
             "capabilities" to Json.of("semantic" to false, "supportedRules" to Rules.SUPPORTED, "partialAnalysis" to false, "sarif" to true, "incremental" to true),
@@ -33,6 +33,7 @@ object Facts {
         "oop" -> "OOP rule not applicable: module has no classes"
         "functional" -> "Functional rule not applicable: module shows no functional style"
         "structural" -> "Structural rule not applicable: module has no free functions or branching"
+        "concurrency" -> "Concurrency rule not applicable: module shows no concurrency primitives"
         else -> "Rule for paradigm '$paradigm' not applicable: no evidence of it in the module"
     }
 

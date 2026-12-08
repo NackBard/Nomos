@@ -1149,6 +1149,144 @@
   },
   "skippedRules": [
     {
+      "ruleId": "CON001",
+      "reason": "disabled-by-config",
+      "message": "Rule needs paradigm concurrency, which is off for this language; 'paradigms' in nomos.json selects them"
+    },
+    {
+      "ruleId": "CON001",
+      "module": "Sample.Domain",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON001",
+      "module": "Sample.Legacy",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON001",
+      "module": "Sample.Services",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON002",
+      "reason": "disabled-by-config",
+      "message": "Rule needs paradigm concurrency, which is off for this language; 'paradigms' in nomos.json selects them"
+    },
+    {
+      "ruleId": "CON002",
+      "module": "Sample.Domain",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON002",
+      "module": "Sample.Legacy",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON002",
+      "module": "Sample.Services",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON003",
+      "reason": "disabled-by-config",
+      "message": "Rule needs paradigm concurrency, which is off for this language; 'paradigms' in nomos.json selects them"
+    },
+    {
+      "ruleId": "CON003",
+      "module": "Sample.Domain",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON003",
+      "module": "Sample.Legacy",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON003",
+      "module": "Sample.Services",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON004",
+      "reason": "disabled-by-config",
+      "message": "Rule needs paradigm concurrency, which is off for this language; 'paradigms' in nomos.json selects them"
+    },
+    {
+      "ruleId": "CON004",
+      "module": "Sample.Domain",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON004",
+      "module": "Sample.Legacy",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON004",
+      "module": "Sample.Services",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON005",
+      "reason": "disabled-by-config",
+      "message": "Rule needs paradigm concurrency, which is off for this language; 'paradigms' in nomos.json selects them"
+    },
+    {
+      "ruleId": "CON005",
+      "module": "Sample.Domain",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON005",
+      "module": "Sample.Legacy",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON005",
+      "module": "Sample.Services",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON006",
+      "reason": "disabled-by-config",
+      "message": "Rule needs paradigm concurrency, which is off for this language; 'paradigms' in nomos.json selects them"
+    },
+    {
+      "ruleId": "CON006",
+      "module": "Sample.Domain",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON006",
+      "module": "Sample.Legacy",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
+      "ruleId": "CON006",
+      "module": "Sample.Services",
+      "reason": "paradigm-not-detected",
+      "message": "Concurrency rule not applicable: module shows no concurrency primitives"
+    },
+    {
       "ruleId": "FUN001",
       "reason": "disabled-by-config",
       "message": "Rule needs paradigm functional, which is off for this language; 'paradigms' in nomos.json selects them"

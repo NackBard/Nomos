@@ -115,7 +115,7 @@ func Manifest() ([]byte, error) {
 	}
 	return encode(map[string]any{
 		"name": Name, "language": Language, "version": Version, "schemaVersion": manifestVersion,
-		"paradigms":    []string{"functional", "oop", "structural"},
+		"paradigms":    []string{"concurrency", "functional", "oop", "structural"},
 		"files":        []string{"**/*.go"},
 		"capabilities": map[string]any{"semantic": true, "supportedRules": Supported, "partialAnalysis": false, "sarif": true, "incremental": true},
 		"rules":        rules,
@@ -519,6 +519,8 @@ func notApplicable(paradigm string) string {
 		return "Functional rule not applicable: module shows no functional style"
 	case "structural":
 		return "Structural rule not applicable: module has no free functions or branching"
+	case "concurrency":
+		return "Concurrency rule not applicable: module shows no concurrency primitives"
 	}
 	return "Rule for paradigm '" + paradigm + "' not applicable: no evidence of it in the module"
 }

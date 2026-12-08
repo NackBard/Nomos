@@ -2,6 +2,6 @@
   "schemaVersion": "1.0.0",
   "analyzers": [{ "language": "go", "command": ["nomos-go"] }],
   "scoring": {
-    "categoryWeights": { "Algorithms": 1, "CleanCode": 0, "Design": 0, "Maintainability": 0, "Paradigm": 0, "Patterns": 0, "Principles": 0, "Security": 0 }
+    "categoryWeights": { "Algorithms": 1, "CleanCode": 0, "Concurrency": 0, "Design": 0, "Maintainability": 0, "Paradigm": 0, "Patterns": 0, "Principles": 0, "Security": 0 }
   }
 }

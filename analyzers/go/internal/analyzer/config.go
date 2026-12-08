@@ -183,7 +183,7 @@ func (c *Config) EnabledParadigms() map[string]bool {
 	if own, ok := c.Paradigms[Language]; ok {
 		return set(own...)
 	}
-	return set("oop", "structural")
+	return set("oop", "structural", "concurrency")
 }
 
 // Scope returns the include and exclude globs of this language.

@@ -51,6 +51,8 @@ public static class ParadigmSigns
         Add(result, Paradigms.Functional, "fp.pure-functions", "functions that provably have no effects (conservative)", callables.Where(c => pure.Contains(c.Id)).Select(c => c.Id));
         Add(result, Paradigms.Functional, "fp.immutable-types", "types without mutable state", types.Where(t => IsClassLike(t) && IsImmutable(t)).Select(t => t.Id));
 
+        CollectConcurrency(result, types, callables);
+
         return [.. result.OrderBy(e => e.Kind, StringComparer.Ordinal)];
     }
 
@@ -63,7 +65,8 @@ public static class ParadigmSigns
         {
             var activates = item.Kind switch
             {
-                "oop.classes" or "str.free-functions" or "str.control-flow" or "fp.higher-order" or "fp.pure-functions" => true,
+                "oop.classes" or "str.free-functions" or "str.control-flow" or "fp.higher-order" or "fp.pure-functions"
+                    or "conc.async" or "conc.threads" or "conc.channels" or "conc.reactive" => true,
                 _ => false,
             };
             if (activates) active.Add(item.Paradigm);
@@ -81,7 +84,7 @@ public static class ParadigmSigns
     public static bool Applies(IReadOnlyList<string> ruleParadigms, HashSet<string> active) =>
         ruleParadigms.Count == 0 || ruleParadigms.Any(p => active.Contains(p) || !HasEvidence(p));
 
-    private static bool HasEvidence(string paradigm) => paradigm is Paradigms.ObjectOriented or Paradigms.Functional or Paradigms.Structural;
+    private static bool HasEvidence(string paradigm) => paradigm is Paradigms.ObjectOriented or Paradigms.Functional or Paradigms.Structural or Paradigms.Concurrency;
 
     /// <summary>Narrows the paradigms a module shows to those the configuration left on: a switched-off paradigm applies no rule.</summary>
     /// <param name="shown">Paradigms the module shows.</param>
@@ -99,6 +102,7 @@ public static class ParadigmSigns
         Paradigms.ObjectOriented => "OOP rule not applicable: module has no classes",
         Paradigms.Functional => "Functional rule not applicable: module shows no functional style",
         Paradigms.Structural => "Structural rule not applicable: module has no free functions or branching",
+        Paradigms.Concurrency => "Concurrency rule not applicable: module shows no concurrency primitives",
         _ => $"Rule for paradigm '{paradigm}' not applicable: no evidence of it in the module",
     };
 
@@ -123,6 +127,136 @@ public static class ParadigmSigns
         var properties = type.Properties.Where(p => !p.IsStatic).ToList();
         return fields.Count + properties.Count > 0 && !HasMutableInstanceState(type);
     }
+
+    // ---- concurrency evidence ---------------------------------------------------------------------------------
+
+    private static readonly HashSet<string> AsyncReturnTypes = ["Task", "ValueTask", "IAsyncEnumerable", "IAsyncEnumerator"];
+    private static readonly HashSet<string> ChannelTypes = ["Channel", "ChannelReader", "ChannelWriter", "BlockingCollection"];
+    private static readonly HashSet<string> ReactiveTypes = ["IObservable", "ISubject", "Subject", "BehaviorSubject", "ReplaySubject", "AsyncSubject"];
+    private static readonly HashSet<string> LockTypes = ["SemaphoreSlim", "Mutex", "ReaderWriterLockSlim", "SpinLock", "Lock", "Monitor", "Interlocked", "ConcurrentDictionary", "ConcurrentQueue", "ConcurrentBag", "ConcurrentStack"];
+
+    private static void CollectConcurrency(List<EvidenceItem> result, List<TypeDecl> types, List<Callable> callables)
+    {
+        Add(result, Paradigms.Concurrency, "conc.async", "async functions or operations",
+            callables.Where(IsAsyncCallable).Select(c => c.Id));
+
+        Add(result, Paradigms.Concurrency, "conc.threads", "explicit thread or parallel task launches",
+            callables.Where(UsesThreads).Select(c => c.Id));
+
+        var channelIds = new List<string>();
+        foreach (var t in types)
+        {
+            if (t.Fields.Any(f => IsTypeIn(f.Type, ChannelTypes)) || t.Properties.Any(p => IsTypeIn(p.Type, ChannelTypes)))
+                channelIds.Add(t.Id);
+        }
+        foreach (var c in callables)
+        {
+            if (UsesChannel(c)) channelIds.Add(c.Id);
+        }
+        Add(result, Paradigms.Concurrency, "conc.channels", "channels and message queues", channelIds);
+
+        var reactiveIds = new List<string>();
+        foreach (var t in types)
+        {
+            if (t.Fields.Any(f => IsTypeIn(f.Type, ReactiveTypes)) || t.Properties.Any(p => IsTypeIn(p.Type, ReactiveTypes)))
+                reactiveIds.Add(t.Id);
+        }
+        foreach (var c in callables)
+        {
+            if (UsesReactive(c)) reactiveIds.Add(c.Id);
+        }
+        Add(result, Paradigms.Concurrency, "conc.reactive", "reactive streams and subscriptions", reactiveIds);
+
+        var lockIds = new List<string>();
+        foreach (var t in types)
+        {
+            if (t.Fields.Any(f => IsTypeIn(f.Type, LockTypes)) || t.Properties.Any(p => IsTypeIn(p.Type, LockTypes)))
+                lockIds.Add(t.Id);
+        }
+        foreach (var c in callables)
+        {
+            if (UsesLocks(c)) lockIds.Add(c.Id);
+        }
+        Add(result, Paradigms.Concurrency, "conc.locks", "synchronization primitives", lockIds);
+    }
+
+    private static bool IsTypeIn(TypeRef? type, HashSet<string> names) =>
+        type is not null && names.Contains(type.SimpleName);
+
+    private static bool IsAsyncCallable(Callable c) =>
+        c.Has(Modifiers.Async)
+        || (c.ReturnType is not null && AsyncReturnTypes.Contains(c.ReturnType.SimpleName))
+        || c.Body.All<AwaitExpression>().Any();
+
+    private static bool UsesThreads(Callable c)
+    {
+        if (c.Body is null) return false;
+        foreach (var creation in c.Body.All<ObjectCreationExpression>())
+        {
+            if (creation.CreatedType.SimpleName is "Thread" or "BackgroundWorker") return true;
+        }
+        foreach (var call in c.Body.All<InvocationExpression>())
+        {
+            var receiver = ReceiverName(call);
+            if (receiver is "Parallel" or "ThreadPool") return true;
+            if (receiver == "Task" && call.Target.Name is "Run" or "Factory") return true;
+            if (call.Target.Name == "StartNew" && ReceiverName(call) == "Factory") return true;
+        }
+        return false;
+    }
+
+    private static bool UsesChannel(Callable c)
+    {
+        if (c.Parameters.Any(p => IsTypeIn(p.Type, ChannelTypes)) || IsTypeIn(c.ReturnType, ChannelTypes)) return true;
+        if (c.Body is null) return false;
+        foreach (var creation in c.Body.All<ObjectCreationExpression>())
+        {
+            if (ChannelTypes.Contains(creation.CreatedType.SimpleName)) return true;
+        }
+        foreach (var call in c.Body.All<InvocationExpression>())
+        {
+            if (ReceiverName(call) == "Channel" && call.Target.Name is "CreateBounded" or "CreateUnbounded") return true;
+        }
+        return false;
+    }
+
+    private static bool UsesReactive(Callable c)
+    {
+        if (c.Parameters.Any(p => IsTypeIn(p.Type, ReactiveTypes)) || IsTypeIn(c.ReturnType, ReactiveTypes)) return true;
+        if (c.Body is null) return false;
+        foreach (var creation in c.Body.All<ObjectCreationExpression>())
+        {
+            if (ReactiveTypes.Contains(creation.CreatedType.SimpleName)) return true;
+        }
+        foreach (var call in c.Body.All<InvocationExpression>())
+        {
+            if (ReceiverName(call) == "Observable") return true;
+            if (call.Target.Name == "Subscribe" && call.Target.DeclaringTypeId is { } dt && dt.Contains("Observable", StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
+    private static bool UsesLocks(Callable c)
+    {
+        if (c.Body is null) return false;
+        if (c.Body.All<ScopedStatement>().Any(s => s.Keyword == "lock")) return true;
+        foreach (var creation in c.Body.All<ObjectCreationExpression>())
+        {
+            if (LockTypes.Contains(creation.CreatedType.SimpleName)) return true;
+        }
+        foreach (var call in c.Body.All<InvocationExpression>())
+        {
+            if (ReceiverName(call) is "Monitor" or "Interlocked") return true;
+        }
+        return false;
+    }
+
+    private static string? ReceiverName(InvocationExpression call) => call.Receiver switch
+    {
+        NameExpression n => n.Symbol.Name,
+        MemberAccessExpression m => m.Member.Name,
+        _ => null,
+    };
 
     // ---- pure functions ---------------------------------------------------------------------------------------
 

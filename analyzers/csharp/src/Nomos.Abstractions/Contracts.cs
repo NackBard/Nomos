@@ -20,6 +20,8 @@ public static class Paradigms
     public const string Functional = "functional";
     /// <summary>Structural or procedural programming.</summary>
     public const string Structural = "structural";
+    /// <summary>Concurrent, asynchronous, parallel or reactive programming.</summary>
+    public const string Concurrency = "concurrency";
 }
 
 /// <summary>Well-known analyzer categories. Any other string is a valid category too.</summary>
@@ -41,6 +43,8 @@ public static class Categories
     public const string Maintainability = "Maintainability";
     /// <summary>Baseline security heuristics.</summary>
     public const string Security = "Security";
+    /// <summary>Concurrency, async, parallelism and reactive heuristics.</summary>
+    public const string Concurrency = "Concurrency";
 }
 
 /// <summary>How much a finding matters.</summary>

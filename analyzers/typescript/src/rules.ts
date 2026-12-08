@@ -46,7 +46,9 @@ export function fingerprint(f: Finding): string {
  * in the language (STR001), and the remaining detectors are not written yet (D-055).
  */
 export const supported = [
-  "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009", "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
+  "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009",
+  "CON001", "CON002", "CON003", "CON004", "CON005", "CON006",
+  "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
   "FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP001", "OOP002", "OOP003", "OOP004", "OOP005", "PRN007", "SEC001", "SEC003", "STR002", "STR003",
 ];
 
@@ -595,7 +597,199 @@ export const detectors: Record<string, (r: Run) => void> = {
       if (m.file.lines > maxFile) r.report("high", filePlace(m.file.path), "", "", tx("{0} has {1} lines", m.file.path, m.file.lines), tx("The limit is {0}.", maxFile), { metric: "lines", value: m.file.lines, threshold: maxFile });
     }
   },
+
+  CON001(r) {
+    r.functions((f) => {
+      if (!f.body || !isAsyncFunction(f)) return;
+      walkBody(f, (n) => {
+        if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression)) return;
+        const method = n.expression.name.text;
+        const recv = ts.isIdentifier(n.expression.expression) ? n.expression.expression.text : "";
+        let blocking: string | undefined;
+        if (/^[a-z][A-Za-z0-9]*Sync$/.test(method)) blocking = recv ? `${recv}.${method}` : method;
+        else if (recv === "Atomics" && method === "wait") blocking = "Atomics.wait";
+        if (!blocking) return;
+        r.report(
+          "high",
+          placeOf(r.p, n),
+          f.module.id,
+          f.id,
+          tx("{0} performs blocking call {1} in an async context", f.name, blocking),
+          tx("Synchronous waiting or I/O ({0}) blocks the current thread or event loop instead of yielding control. Prefer an async equivalent or offload blocking work to a dedicated executor.", blocking),
+        );
+      });
+    });
+  },
+
+  CON002(r) {
+    r.functions((f) => {
+      if (!f.body) return;
+      const checker = f.file.checker;
+      walkBody(f, (n) => {
+        if (!ts.isExpressionStatement(n)) return;
+        const expr = unwrap(n.expression);
+        if (!ts.isCallExpression(expr)) return;
+        if (ts.isPropertyAccessExpression(expr.expression)) {
+          const method = expr.expression.name.text;
+          if (method === "then" || method === "catch" || method === "finally") return;
+        }
+        const type = checker.getTypeAtLocation(expr);
+        if (!isPromiseType(type)) return;
+        const callName = ts.isIdentifier(expr.expression)
+          ? expr.expression.text
+          : ts.isPropertyAccessExpression(expr.expression)
+            ? expr.expression.name.text
+            : "Promise";
+        r.report(
+          "medium",
+          placeOf(r.p, n),
+          f.module.id,
+          f.id,
+          tx("{0} starts {1} without awaiting or observing its result", f.name, callName),
+          tx("The started task or coroutine ({0}) is neither awaited, returned, nor attached to a handler or structured scope; failures and lifetime are unobserved.", callName),
+        );
+      });
+    });
+  },
+
+  CON003(r) {
+    r.functions((f) => {
+      if (!f.body) return;
+      walkLoops(f, (n, depth) => {
+        if (depth === 0) return;
+        if (!ts.isAwaitExpression(n)) return;
+        r.report(
+          "medium",
+          placeOf(r.p, n),
+          f.module.id,
+          f.id,
+          tx("{0} awaits inside a loop", f.name),
+          tx("Each iteration waits for the previous async operation to finish before starting the next. If iterations are independent, batch them (for example with Task.WhenAll, Promise.all, or asyncio.gather); if ordering is required, the loop is intentional."),
+        );
+      });
+    });
+  },
+
+  CON004(r) {
+    for (const m of r.p.modules) {
+      if (!r.applies(m)) continue;
+      if (moduleHasLocks(m)) continue;
+      for (const g of m.globals) {
+        r.report(
+          "low",
+          g.place,
+          m.id,
+          "",
+          tx("Module {0} combines concurrency with unsynchronized mutable state ({1})", m.name, g.name),
+          tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", g.name),
+        );
+      }
+      for (const t of m.types) {
+        for (const member of t.members) {
+          if (!member.isStatic || !member.mutable) continue;
+          r.report(
+            "low",
+            placeOf(r.p, member.node),
+            m.id,
+            t.id,
+            tx("Module {0} combines concurrency with unsynchronized mutable state ({1})", m.name, member.name),
+            tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", member.name),
+          );
+        }
+      }
+    }
+  },
+
+  CON005(r) {
+    const bounding = new Set(["takeUntil", "take", "takeWhile", "first", "last", "single", "takeUntilDestroyed"]);
+    r.functions((f) => {
+      if (!f.body) return;
+      walkBody(f, (n) => {
+        if (!ts.isExpressionStatement(n)) return;
+        const expr = unwrap(n.expression);
+        if (!ts.isCallExpression(expr) || !ts.isPropertyAccessExpression(expr.expression)) return;
+        if (expr.expression.name.text !== "subscribe") return;
+        if (hasBoundingPipe(expr.expression.expression, bounding)) return;
+        r.report(
+          "medium",
+          placeOf(r.p, n),
+          f.module.id,
+          f.id,
+          tx("{0} discards the subscription returned by {1}", f.name, "subscribe"),
+          tx("The result of {0} is not stored for disposal and no bounding operator (such as takeUntil, take, or first) is visible in the chain. Store the subscription or bound its lifetime if the stream can outlive the caller.", "subscribe"),
+        );
+      });
+    });
+  },
+
+  CON006(r) {
+    if (r.p.language !== "typescript") return;
+    r.functions((f) => {
+      if (!f.body || f.visibility !== "public" || f.kind === "constructor" || f.kind === "accessor") return;
+      if (!isAsyncFunction(f)) return;
+      const params = "parameters" in f.fn ? f.fn.parameters : [];
+      const hasCancel = params.some((p) => {
+        const text = p.type?.getText(f.file.sf) ?? "";
+        return /\bAbortSignal\b/.test(text);
+      });
+      if (hasCancel) return;
+      r.report(
+        "low",
+        f.place,
+        f.module.id,
+        f.id,
+        tx("Public async function {0} does not accept a cancellation parameter ({1})", f.name, "AbortSignal"),
+        tx("Accepting {0} lets callers cancel pending work on timeouts or shutdown. Ignore this heuristic for short local helpers or callbacks fixed by an external interface.", "AbortSignal"),
+      );
+    });
+  },
 };
+
+function isAsyncFunction(f: Fn): boolean {
+  if (ts.canHaveModifiers(f.fn) && ts.getModifiers(f.fn)?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) return true;
+  let hasAwait = false;
+  walkBody(f, (n) => {
+    if (ts.isAwaitExpression(n)) hasAwait = true;
+    return !hasAwait;
+  });
+  return hasAwait;
+}
+
+function isPromiseType(type: ts.Type): boolean {
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Void | ts.TypeFlags.Never)) return false;
+  const name = type.symbol?.name;
+  if (name === "Promise" || name === "PromiseLike") return true;
+  if (type.isUnion()) return type.types.some((t) => isPromiseType(t));
+  return false;
+}
+
+function moduleHasLocks(m: Module): boolean {
+  let found = false;
+  for (const f of moduleFunctions(m)) {
+    walkBody(f, (n) => {
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression) && n.expression.expression.text === "Atomics") found = true;
+      if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "navigator" && n.name.text === "locks") found = true;
+      return !found;
+    });
+    if (found) return true;
+  }
+  return false;
+}
+
+function hasBoundingPipe(expr: ts.Expression, bounding: Set<string>): boolean {
+  let cur: ts.Expression = expr;
+  while (ts.isCallExpression(cur) && ts.isPropertyAccessExpression(cur.expression)) {
+    const name = cur.expression.name.text;
+    if (bounding.has(name)) return true;
+    if (name === "pipe") {
+      for (const arg of cur.arguments) {
+        if (ts.isCallExpression(arg) && ts.isIdentifier(arg.expression) && bounding.has(arg.expression.text)) return true;
+      }
+    }
+    cur = cur.expression.expression;
+  }
+  return false;
+}
 
 const secretName = /password|passwd|pwd|secret|api_?key|apikey|access_?token|auth_?token|private_?key/i;
 const knownCredential = /AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|sk-[A-Za-z0-9]{32,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,}/;

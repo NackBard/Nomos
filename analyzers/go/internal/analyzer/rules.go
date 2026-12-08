@@ -40,7 +40,9 @@ func (f *Finding) Fingerprint() string {
 // Supported lists the rules implemented for Go. The others are recorded as not-supported: they rest on
 // inheritance, constructors or properties, which the language does not have, or on detectors not written yet (D-038).
 var Supported = []string{
-	"ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
+	"ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004",
+	"CON002", "CON004", "CON006",
+	"DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
 	"FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP002", "OOP003", "OOP004", "OOP005", "SEC001", "SEC003", "STR001", "STR002", "STR003",
 }
 
@@ -118,6 +120,7 @@ func lineSpan(p Place) int { return p.EndLine - p.StartLine + 1 }
 
 var detectors = map[string]func(*run){
 	"ALG001": alg001, "ALG002": alg002, "ALG003": alg003, "ALG004": alg004, "CC001": cc001, "CC002": cc002, "CC003": cc003, "CC004": cc004,
+	"CON002": con002, "CON004": con004, "CON006": con006,
 	"DSN001": dsn001, "DSN002": dsn002, "DSN003": dsn003, "DSN004": dsn004, "DSN005": dsn005, "DSN006": dsn006, "FUN005": fun005,
 	"MNT001": mnt001, "MNT002": mnt002, "MNT003": mnt003, "MNT004": mnt004, "OOP002": oop002, "OOP003": oop003, "OOP004": oop004, "OOP005": oop005,
 	"SEC001": sec001, "SEC003": sec003, "STR001": str001, "STR002": str002, "STR003": str003,
@@ -729,6 +732,141 @@ func str003(r *run) {
 			r.report("high", Place{f.Path, 1, 1, 1, 1}, "", "", tx("%s has %d lines", f.Path, f.Lines), tx("The limit is %.0f.", maxFile), &Measured{"lines", float64(f.Lines), maxFile})
 		}
 	}
+}
+
+func hasContextParam(f *Function) bool {
+	if f.Sig == nil || f.Sig.Params == nil {
+		return false
+	}
+	for _, field := range f.Sig.Params.List {
+		if sel, ok := field.Type.(*ast.SelectorExpr); ok {
+			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "context" && sel.Sel.Name == "Context" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func goStmtCoordinated(f *Function, g *ast.GoStmt) bool {
+	if hasContextParam(f) {
+		return true
+	}
+	coordinated := false
+	ast.Inspect(g, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.SelectStmt, *ast.SendStmt:
+			coordinated = true
+		case *ast.UnaryExpr:
+			if node.Op == token.ARROW {
+				coordinated = true
+			}
+		case *ast.SelectorExpr:
+			if node.Sel.Name == "Done" || node.Sel.Name == "Wait" {
+				coordinated = true
+			}
+		}
+		return !coordinated
+	})
+	if coordinated {
+		return true
+	}
+	inspectBody(f, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Wait" || sel.Sel.Name == "Add") {
+			coordinated = true
+		}
+		return !coordinated
+	})
+	return coordinated
+}
+
+func con002(r *run) {
+	r.functions(func(f *Function) {
+		if f.Body() == nil {
+			return
+		}
+		inspectBody(f, func(n ast.Node) bool {
+			g, ok := n.(*ast.GoStmt)
+			if !ok {
+				return true
+			}
+			if goStmtCoordinated(f, g) {
+				return true
+			}
+			r.report("medium", r.p.place(g.Pos(), g.End()), f.Module.ID, f.ID,
+				tx("%s starts %s without awaiting or observing its result", f.Name, "go"),
+				tx("The started task or coroutine (%s) is neither awaited, returned, nor attached to a handler or structured scope; failures and lifetime are unobserved.", "go"), nil)
+			return true
+		})
+	})
+}
+
+func moduleHasGoLocks(m *Module) bool {
+	for _, f := range moduleFunctions(m) {
+		found := false
+		inspectBody(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if id, ok := sel.X.(*ast.Ident); ok {
+					if id.Name == "atomic" || (id.Name == "sync" && (sel.Sel.Name == "Mutex" || sel.Sel.Name == "RWMutex" || sel.Sel.Name == "Cond" || sel.Sel.Name == "Once" || sel.Sel.Name == "Map")) {
+						found = true
+					}
+				}
+			}
+			return !found
+		})
+		if found {
+			return true
+		}
+	}
+	for _, t := range m.Types {
+		if t.Spec != nil {
+			if st, ok := t.Spec.Type.(*ast.StructType); ok && st.Fields != nil {
+				for _, field := range st.Fields.List {
+					if sel, ok := field.Type.(*ast.SelectorExpr); ok {
+						if id, ok := sel.X.(*ast.Ident); ok && id.Name == "sync" && (sel.Sel.Name == "Mutex" || sel.Sel.Name == "RWMutex" || sel.Sel.Name == "Cond" || sel.Sel.Name == "Once" || sel.Sel.Name == "Map") {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func con004(r *run) {
+	for _, m := range r.p.Modules {
+		if !r.applies(m) || moduleHasGoLocks(m) {
+			continue
+		}
+		for _, g := range m.Globals {
+			r.report("low", g.Place, m.ID, "",
+				tx("Module %s combines concurrency with unsynchronized mutable state (%s)", m.Name, g.Name),
+				tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state (%s). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", g.Name), nil)
+		}
+	}
+}
+
+func con006(r *run) {
+	r.functions(func(f *Function) {
+		if f.Body() == nil || !ast.IsExported(f.Name) || hasContextParam(f) {
+			return
+		}
+		concurrent := false
+		inspectBody(f, func(n ast.Node) bool {
+			switch n.(type) {
+			case *ast.GoStmt, *ast.SelectStmt, *ast.SendStmt:
+				concurrent = true
+			}
+			return !concurrent
+		})
+		if !concurrent {
+			return
+		}
+		r.report("low", f.Place, f.Module.ID, f.ID,
+			tx("Public async function %s does not accept a cancellation parameter (%s)", f.Name, "context.Context"),
+			tx("Accepting %s lets callers cancel pending work on timeouts or shutdown. Ignore this heuristic for short local helpers or callbacks fixed by an external interface.", "context.Context"), nil)
+	})
 }
 
 func sortFindings(list []Finding) []Finding {

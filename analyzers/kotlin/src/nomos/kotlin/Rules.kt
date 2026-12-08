@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
@@ -97,7 +98,9 @@ class Run(
 object Rules {
     /** The rules implemented for Kotlin. STR001: the language has no goto; the others are not written (D-059). */
     val SUPPORTED = listOf(
-        "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009", "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
+        "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009",
+        "CON001", "CON002", "CON003", "CON004", "CON005",
+        "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
         "FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP001", "OOP002", "OOP003", "OOP004", "OOP005", "PRN007", "SEC001", "SEC003", "STR002", "STR003")
 
     val GLOBAL_RULES = setOf("DSN001", "DSN002", "DSN003", "DSN006", "MNT003", "MNT004")
@@ -119,7 +122,8 @@ object Rules {
 
     val DETECTORS: Map<String, (Run) -> Unit> = linkedMapOf(
         "ALG001" to ::alg001, "ALG002" to ::alg002, "ALG003" to ::alg003, "ALG004" to ::alg004, "CC001" to ::cc001, "CC002" to ::cc002, "CC003" to ::cc003,
-        "CC004" to ::cc004, "CC009" to ::cc009, "DSN001" to ::dsn001, "DSN002" to ::dsn002, "DSN003" to ::dsn003, "DSN004" to ::dsn004, "DSN005" to ::dsn005,
+        "CC004" to ::cc004, "CC009" to ::cc009, "CON001" to ::con001, "CON002" to ::con002, "CON003" to ::con003, "CON004" to ::con004, "CON005" to ::con005,
+        "DSN001" to ::dsn001, "DSN002" to ::dsn002, "DSN003" to ::dsn003, "DSN004" to ::dsn004, "DSN005" to ::dsn005,
         "DSN006" to ::dsn006, "FUN005" to ::fun005, "MNT001" to ::mnt001, "MNT002" to ::mnt002, "MNT003" to ::mnt003, "MNT004" to ::mnt004,
         "OOP001" to ::oop001, "OOP002" to ::oop002, "OOP003" to ::oop003, "OOP004" to ::oop004, "OOP005" to ::oop005, "PRN007" to ::prn007,
         "SEC001" to ::sec001, "SEC003" to ::sec003, "STR002" to ::str002, "STR003" to ::str003,
@@ -657,7 +661,7 @@ object Rules {
             if (!r.applies(m)) continue
             for (x in m.properties) {
                 if (x.isFinal || x.kind == "constant" || x.visibility == "private") continue
-                r.report("high", x.place, m.id, if (m.id == Project.GLOBAL) x.name else "${m.id}.${x.name}", tx("Global variable {0}", x.name),
+                r.report("high", x.place, m.id, "", tx("Global variable {0}", x.name),
                     tx("Any function can change it, so its value depends on the call history."))
             }
             for (t in m.types) {
@@ -790,6 +794,120 @@ object Rules {
                 r.report("high", filePlace(f.path), "", "", tx("{0} has {1}% line coverage", f.path, Text.fixed(percent, 0)),
                     tx("Measured from {0}; below the {1}% minimum. Coverage shows what ran, not what was verified.", report?.toString() ?: "", r.limit("minCoverage")),
                     measured("coverage", percent, r.threshold("minCoverage")))
+            }
+        }
+    }
+
+    // Concurrency -----------------------------------------------------------------------------------------------------
+
+    private fun con001(r: Run) {
+        for (f in r.functions()) {
+            if (!f.hasBody) continue
+            val isSuspend = (f.decl as? KtNamedFunction)?.hasModifier(KtTokens.SUSPEND_KEYWORD) == true
+            if (!isSuspend) continue
+            for (n in Metrics.body(f)) {
+                if (n !is KtCallExpression) continue
+                val name = Metrics.calleeName(n)
+                val recv = Metrics.receiverOf(n)?.text ?: ""
+                val blocking = when {
+                    recv == "Thread" && name == "sleep" -> "Thread.sleep"
+                    name == "runBlocking" -> "runBlocking"
+                    else -> null
+                } ?: continue
+                r.report("high", f.file.place(n), f.module.id, f.id,
+                    tx("{0} performs blocking call {1} in an async context", f.name, blocking),
+                    tx("Synchronous waiting or I/O ({0}) blocks the current thread or event loop instead of yielding control. Prefer an async equivalent or offload blocking work to a dedicated executor.", blocking))
+            }
+        }
+    }
+
+    private fun con002(r: Run) {
+        for (f in r.functions()) {
+            if (!f.hasBody) continue
+            for (n in Metrics.body(f)) {
+                if (n !is KtCallExpression) continue
+                val name = Metrics.calleeName(n)
+                val recv = Metrics.receiverOf(n)?.text ?: ""
+                if (recv == "GlobalScope" && (name == "launch" || name == "async")) {
+                    val callName = "$recv.$name"
+                    val target = (n.parent as? KtQualifiedExpression) ?: n
+                    r.report("medium", f.file.place(target), f.module.id, f.id,
+                        tx("{0} starts {1} without awaiting or observing its result", f.name, callName),
+                        tx("The started task or coroutine ({0}) is neither awaited, returned, nor attached to a handler or structured scope; failures and lifetime are unobserved.", callName))
+                }
+            }
+        }
+    }
+
+    private fun con003(r: Run) {
+        for (f in r.functions()) {
+            if (!f.hasBody) continue
+            Metrics.walkLoops(r.p, f) { n, depth ->
+                if (depth == 0 || n !is KtCallExpression) return@walkLoops
+                val name = Metrics.calleeName(n)
+                if (name == "await" || name == "delay") {
+                    r.report("medium", f.file.place(n), f.module.id, f.id,
+                        tx("{0} awaits inside a loop", f.name),
+                        tx("Each iteration waits for the previous async operation to finish before starting the next. If iterations are independent, batch them (for example with Task.WhenAll, Promise.all, or asyncio.gather); if ordering is required, the loop is intentional."))
+                }
+            }
+        }
+    }
+
+    private fun moduleHasLocks(p: Project, m: Module): Boolean {
+        for (f in p.moduleFunctions(m)) {
+            if ((f.decl as? KtNamedFunction)?.annotationEntries?.any { it.shortName?.asString() == "Synchronized" } == true) return true
+            for (n in Metrics.body(f)) {
+                if (n is KtCallExpression && Metrics.calleeName(n) in setOf("synchronized", "Mutex", "Semaphore", "ReentrantLock", "AtomicInteger", "AtomicLong", "AtomicBoolean", "AtomicReference")) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun con004(r: Run) {
+        for (m in r.p.modules) {
+            if (!r.applies(m) || moduleHasLocks(r.p, m)) continue
+            for (x in m.properties) {
+                if (x.isFinal || x.kind == "constant") continue
+                r.report("low", x.place, m.id, "",
+                    tx("Module {0} combines concurrency with unsynchronized mutable state ({1})", m.id, x.name),
+                    tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", x.name))
+            }
+            for (t in m.types) {
+                for (x in t.members) {
+                    if ((x.kind != "field" && x.kind != "property") || x.isFinal || !(x.isStatic || t.kind == "object")) continue
+                    r.report("low", x.place, m.id, t.id,
+                        tx("Module {0} combines concurrency with unsynchronized mutable state ({1})", m.id, x.name),
+                        tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", x.name))
+                }
+            }
+        }
+    }
+
+    private fun con005(r: Run) {
+        val bounding = setOf("take", "takeWhile", "first", "single", "last")
+        for (f in r.functions()) {
+            if (!f.hasBody) continue
+            for (n in Metrics.body(f)) {
+                if (n !is KtCallExpression || Metrics.calleeName(n) != "subscribe") continue
+                val outer = (n.parent as? KtQualifiedExpression) ?: n
+                if (outer.parent is KtProperty || outer.parent is KtBinaryExpression) continue
+                var cur: KtExpression? = Metrics.receiverOf(n)
+                var bounded = false
+                while (cur is KtQualifiedExpression) {
+                    val sel = cur.selectorExpression
+                    if (sel is KtCallExpression && Metrics.calleeName(sel) in bounding) {
+                        bounded = true
+                        break
+                    }
+                    cur = cur.receiverExpression
+                }
+                if (bounded) continue
+                r.report("medium", f.file.place(outer), f.module.id, f.id,
+                    tx("{0} discards the subscription returned by {1}", f.name, "subscribe"),
+                    tx("The result of {0} is not stored for disposal and no bounding operator (such as takeUntil, take, or first) is visible in the chain. Store the subscription or bound its lifetime if the stream can outlive the caller.", "subscribe"))
             }
         }
     }

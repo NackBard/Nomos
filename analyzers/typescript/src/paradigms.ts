@@ -8,7 +8,7 @@ import { isFunctionValue } from "./project.ts";
 /** A sign of a paradigm in a module (spec/paradigms.md). */
 export interface Evidence { paradigm: string; kind: string; count: number; description: string; examples: string[] }
 
-const activating = new Set(["oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions"]);
+const activating = new Set(["oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions", "conc.async", "conc.threads", "conc.channels", "conc.reactive"]);
 
 /** The activation column of spec/paradigms.md. */
 export function activeParadigms(evidence: Evidence[]): string[] {
@@ -79,6 +79,55 @@ export function collectEvidence(p: Project, m: Module, pure: Set<Fn>): Evidence[
   add(result, "functional", "fp.lambdas", "lambdas passed as arguments", lambdaOwners, lambdaOwners.length);
   add(result, "functional", "fp.higher-order", "functions taking or returning functions", higher);
   add(result, "functional", "fp.pure-functions", "functions that provably have no effects (conservative)", pureIds);
+
+  const concAsync: string[] = [];
+  const concThreads: string[] = [];
+  const concChannels: string[] = [];
+  const concReactive: string[] = [];
+  const concLocks: string[] = [];
+  for (const imp of m.imports) {
+    if (imp.target === "worker_threads" || imp.target === "node:worker_threads") concThreads.push(m.id);
+    if (imp.target === "rxjs" || imp.target.startsWith("rxjs/")) concReactive.push(m.id);
+  }
+  for (const f of moduleFunctions(m)) {
+    const isAsync = ts.canHaveModifiers(f.fn) && ts.getModifiers(f.fn)?.some((mod) => mod.kind === ts.SyntaxKind.AsyncKeyword) === true;
+    let hasAsync = isAsync;
+    let hasThread = false;
+    let hasChannel = false;
+    let hasReactive = false;
+    let hasLock = false;
+    walkBody(f, (n) => {
+      if (ts.isAwaitExpression(n)) hasAsync = true;
+      if (ts.isNewExpression(n) && ts.isIdentifier(n.expression)) {
+        const name = n.expression.text;
+        if (name === "Promise") hasAsync = true;
+        else if (name === "Worker") hasThread = true;
+        else if (name === "MessageChannel" || name === "BroadcastChannel") hasChannel = true;
+        else if (name === "Observable" || name === "Subject" || name === "BehaviorSubject" || name === "ReplaySubject" || name === "AsyncSubject") hasReactive = true;
+      }
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
+        const method = n.expression.name.text;
+        const recv = ts.isIdentifier(n.expression.expression) ? n.expression.expression.text : "";
+        if (recv === "Promise" && (method === "all" || method === "race" || method === "allSettled" || method === "any" || method === "resolve" || method === "reject")) hasAsync = true;
+        if (method === "subscribe") hasReactive = true;
+        if (recv === "Atomics") hasLock = true;
+      }
+      if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "navigator" && n.name.text === "locks") {
+        hasLock = true;
+      }
+    });
+    if (hasAsync) concAsync.push(f.id);
+    if (hasThread) concThreads.push(f.id);
+    if (hasChannel) concChannels.push(f.id);
+    if (hasReactive) concReactive.push(f.id);
+    if (hasLock) concLocks.push(f.id);
+  }
+  add(result, "concurrency", "conc.async", "async functions or operations", concAsync);
+  add(result, "concurrency", "conc.threads", "explicit thread or parallel task launches", concThreads);
+  add(result, "concurrency", "conc.channels", "channels and message queues", concChannels);
+  add(result, "concurrency", "conc.reactive", "reactive streams or subscriptions", concReactive);
+  add(result, "concurrency", "conc.locks", "synchronization primitives", concLocks);
+
   return result.sort((a, b) => ordinal(a.kind, b.kind));
 }
 

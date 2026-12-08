@@ -38,7 +38,7 @@ export function manifest(language: string): unknown {
     language,
     version: analyzerVersion,
     schemaVersion: manifestVersion,
-    paradigms: ["functional", "oop", "structural"],
+    paradigms: ["concurrency", "functional", "oop", "structural"],
     files: extensions[language].map((e) => `**/*${e}`),
     capabilities: { semantic: true, supportedRules: supported, partialAnalysis: false, sarif: true, incremental: true },
     rules: supported.map((id) => {
@@ -55,6 +55,7 @@ function notApplicable(paradigm: string): string {
     case "oop": return "OOP rule not applicable: module has no classes";
     case "functional": return "Functional rule not applicable: module shows no functional style";
     case "structural": return "Structural rule not applicable: module has no free functions or branching";
+    case "concurrency": return "Concurrency rule not applicable: module shows no concurrency primitives";
   }
   return `Rule for paradigm '${paradigm}' not applicable: no evidence of it in the module`;
 }

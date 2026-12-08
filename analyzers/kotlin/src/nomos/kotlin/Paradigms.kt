@@ -20,7 +20,8 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
 
 /** Paradigm evidence of spec/paradigms.md and the conservative definition of a pure function. */
 object Paradigms {
-    val ACTIVATING = setOf("oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions")
+    val ACTIVATING = setOf("oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions",
+        "conc.async", "conc.threads", "conc.channels", "conc.reactive")
 
     fun active(evidence: List<Map<String, Any?>>): List<String> =
         evidence.filter { it["kind"] in ACTIVATING }.map { it["paradigm"] as String }.toSortedSet().toList()
@@ -80,6 +81,43 @@ object Paradigms {
         add(result, "functional", "fp.higher-order", "functions taking or returning functions", higher)
         add(result, "functional", "fp.pure-functions", "functions that provably have no effects (conservative)", pureIds)
         add(result, "functional", "fp.immutable-types", "types without mutable state", immutable)
+
+        val concAsync = ArrayList<String>()
+        val concThreads = ArrayList<String>()
+        val concChannels = ArrayList<String>()
+        val concReactive = ArrayList<String>()
+        val concLocks = ArrayList<String>()
+        for (f in p.moduleFunctions(m)) {
+            var hasAsync = (f.decl as? KtNamedFunction)?.hasModifier(KtTokens.SUSPEND_KEYWORD) == true
+            var hasThread = false
+            var hasChannel = false
+            var hasReactive = false
+            var hasLock = (f.decl as? KtNamedFunction)?.annotationEntries?.any { it.shortName?.asString() == "Synchronized" } == true
+            for (n in Metrics.body(f)) {
+                if (n is KtCallExpression) {
+                    val name = Metrics.calleeName(n)
+                    val recv = Metrics.receiverOf(n)?.text ?: ""
+                    when {
+                        name in setOf("coroutineScope", "supervisorScope", "withContext", "async", "await", "runBlocking") -> hasAsync = true
+                        name in setOf("launch", "Thread", "thread") || recv == "Executors" -> hasThread = true
+                        name in setOf("Channel", "produce", "actor") -> hasChannel = true
+                        name in setOf("collect", "launchIn", "subscribe", "flow", "MutableStateFlow", "MutableSharedFlow") -> hasReactive = true
+                        name in setOf("synchronized", "Mutex", "Semaphore", "ReentrantLock", "AtomicInteger", "AtomicLong", "AtomicBoolean", "AtomicReference") -> hasLock = true
+                    }
+                }
+            }
+            if (hasAsync) concAsync.add(f.id)
+            if (hasThread) concThreads.add(f.id)
+            if (hasChannel) concChannels.add(f.id)
+            if (hasReactive) concReactive.add(f.id)
+            if (hasLock) concLocks.add(f.id)
+        }
+        add(result, "concurrency", "conc.async", "async functions or operations", concAsync)
+        add(result, "concurrency", "conc.threads", "threads, goroutines or background tasks", concThreads)
+        add(result, "concurrency", "conc.channels", "channels and message queues", concChannels)
+        add(result, "concurrency", "conc.reactive", "reactive streams or subscriptions", concReactive)
+        add(result, "concurrency", "conc.locks", "synchronization primitives", concLocks)
+
         result.sortBy { it["kind"] as String }
         return result
     }

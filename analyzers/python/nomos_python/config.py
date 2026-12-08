@@ -62,7 +62,7 @@ class Config:
 
     def enabled_paradigms(self) -> set:
         """D-011: the functional style is opt-in, as in the other analyzers."""
-        return set(self.paradigms.get(self.language, ["oop", "structural"]))
+        return set(self.paradigms.get(self.language, ["oop", "structural", "concurrency"]))
 
     def outside_practices(self):
         """For each rule outside the selected practices, the message for skippedRules (D-051); None selects all."""

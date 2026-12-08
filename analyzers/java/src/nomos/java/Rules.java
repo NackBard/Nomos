@@ -9,6 +9,7 @@ import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.DoWhileLoopTree;
+import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IdentifierTree;
@@ -37,6 +38,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeMirror;
 import nomos.java.Estimate.Growth;
@@ -53,7 +55,9 @@ import nomos.java.Model.TypeUnit;
 final class Rules {
     /** The rules implemented for Java. STR001: the language has no goto; the others are not written (D-058). */
     static final List<String> SUPPORTED = List.of(
-        "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009", "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
+        "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009",
+        "CON001", "CON002", "CON004", "CON005",
+        "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
         "FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP001", "OOP002", "OOP003", "OOP004", "OOP005", "PRN007", "SEC001", "SEC003", "STR002", "STR003");
 
     static final Set<String> GLOBAL_RULES = Set.of("DSN001", "DSN002", "DSN003", "DSN006", "MNT003", "MNT004");
@@ -228,6 +232,10 @@ final class Rules {
         DETECTORS.put("ALG004", Rules::alg004);
         DETECTORS.put("CC001", Rules::cc001);
         DETECTORS.put("CC002", Rules::cc002);
+        DETECTORS.put("CON001", Rules::con001);
+        DETECTORS.put("CON002", Rules::con002);
+        DETECTORS.put("CON004", Rules::con004);
+        DETECTORS.put("CON005", Rules::con005);
         DETECTORS.put("CC003", Rules::cc003);
         DETECTORS.put("CC004", Rules::cc004);
         DETECTORS.put("CC009", Rules::cc009);
@@ -936,6 +944,126 @@ final class Rules {
                 r.report("high", filePlace(f.path), "", "", tx("{0} has {1}% line coverage", f.path, fixed(percent, 0)),
                     tx("Measured from {0}; below the {1}% minimum. Coverage shows what ran, not what was verified.", report == null ? "" : report.toString(), r.limit("minCoverage")),
                     measured("coverage", percent, r.threshold("minCoverage")), null);
+            }
+        }
+    }
+
+    // Concurrency ---------------------------------------------------------------------------------------------------------
+
+    private static String simpleType(String raw) {
+        int lt = raw.indexOf('<');
+        if (lt >= 0) raw = raw.substring(0, lt);
+        int dot = raw.lastIndexOf('.');
+        return dot >= 0 ? raw.substring(dot + 1) : raw;
+    }
+
+    private static boolean isAsyncJavaMethod(Fn f) {
+        if (f.tree != null && f.tree.getReturnType() != null) {
+            String ret = simpleType(f.tree.getReturnType().toString());
+            if (ret.equals("CompletableFuture") || ret.equals("CompletionStage") || ret.equals("Flux") || ret.equals("Mono")) return true;
+        }
+        return false;
+    }
+
+    private static void con001(Run r) {
+        for (Fn f : r.functions()) {
+            if (!f.hasBody() || !isAsyncJavaMethod(f)) continue;
+            for (Tree n : Metrics.body(f)) {
+                if (!(n instanceof MethodInvocationTree call) || !(call.getMethodSelect() instanceof MemberSelectTree sel)) continue;
+                String name = sel.getIdentifier().toString();
+                String recv = simpleType(sel.getExpression().toString());
+                String blocking = null;
+                if (recv.equals("Thread") && name.equals("sleep")) blocking = "Thread.sleep";
+                else if (name.equals("get") && call.getArguments().size() <= 2) {
+                    TypeMirror tm = r.p.typesOf.get(sel.getExpression());
+                    String tname = tm != null ? simpleType(tm.toString()) : "";
+                    if (tname.equals("CompletableFuture") || tname.equals("Future") || tname.equals("FutureTask")) blocking = tname + ".get";
+                } else if (name.equals("join") && call.getArguments().isEmpty()) {
+                    TypeMirror tm = r.p.typesOf.get(sel.getExpression());
+                    String tname = tm != null ? simpleType(tm.toString()) : "";
+                    if (tname.equals("CompletableFuture")) blocking = "CompletableFuture.join";
+                } else if (name.equals("block") && call.getArguments().isEmpty()) {
+                    TypeMirror tm = r.p.typesOf.get(sel.getExpression());
+                    String tname = tm != null ? simpleType(tm.toString()) : "";
+                    if (tname.equals("Mono") || tname.equals("Flux")) blocking = tname + ".block";
+                }
+                if (blocking == null) continue;
+                r.report("high", r.p.place(f.file, call), f.module.id, f.id,
+                    tx("{0} performs blocking call {1} in an async context", f.name, blocking),
+                    tx("Synchronous waiting or I/O ({0}) blocks the current thread or event loop instead of yielding control. Prefer an async equivalent or offload blocking work to a dedicated executor.", blocking), null, null);
+            }
+        }
+    }
+
+    private static void con002(Run r) {
+        for (Fn f : r.functions()) {
+            if (!f.hasBody()) continue;
+            for (Tree n : Metrics.body(f)) {
+                if (!(n instanceof ExpressionStatementTree stmt) || !(stmt.getExpression() instanceof MethodInvocationTree call)) continue;
+                if (!(call.getMethodSelect() instanceof MemberSelectTree sel)) continue;
+                String recv = simpleType(sel.getExpression().toString());
+                String name = sel.getIdentifier().toString();
+                if (recv.equals("CompletableFuture") && (name.equals("runAsync") || name.equals("supplyAsync"))) {
+                    String callName = "CompletableFuture." + name;
+                    r.report("medium", r.p.place(f.file, stmt), f.module.id, f.id,
+                        tx("{0} starts {1} without awaiting or observing its result", f.name, callName),
+                        tx("The started task or coroutine ({0}) is neither awaited, returned, nor attached to a handler or structured scope; failures and lifetime are unobserved.", callName), null, null);
+                }
+            }
+        }
+    }
+
+    private static boolean moduleHasJavaLocks(Project p, Module m) {
+        Set<String> lockTypes = Set.of("ReentrantLock", "ReadWriteLock", "ReentrantReadWriteLock", "Semaphore", "AtomicInteger", "AtomicLong", "AtomicBoolean", "AtomicReference", "ConcurrentHashMap");
+        for (TypeUnit t : m.types) {
+            for (Member x : t.members) {
+                if (x.tree != null && x.tree.getType() != null && lockTypes.contains(simpleType(x.tree.getType().toString()))) return true;
+            }
+        }
+        for (Fn f : p.moduleFunctions(m)) {
+            if (f.element != null && f.element.getModifiers().contains(Modifier.SYNCHRONIZED)) return true;
+            for (Tree n : Metrics.body(f)) {
+                if (n.getKind() == Tree.Kind.SYNCHRONIZED) return true;
+                if (n instanceof NewClassTree creation && lockTypes.contains(simpleType(creation.getIdentifier().toString()))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void con004(Run r) {
+        for (Module m : r.p.modules) {
+            if (!r.applies(m) || moduleHasJavaLocks(r.p, m)) continue;
+            for (TypeUnit t : m.types) {
+                for (Member x : t.members) {
+                    if (!x.kind.equals("field") || !x.isStatic || x.isFinal) continue;
+                    r.report("low", x.place, m.id, t.id,
+                        tx("Module {0} combines concurrency with unsynchronized mutable state ({1})", m.id, x.name),
+                        tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", x.name), null, null);
+                }
+            }
+        }
+    }
+
+    private static void con005(Run r) {
+        Set<String> bounding = Set.of("take", "takeUntil", "takeWhile", "first", "single", "last");
+        for (Fn f : r.functions()) {
+            if (!f.hasBody()) continue;
+            for (Tree n : Metrics.body(f)) {
+                if (!(n instanceof ExpressionStatementTree stmt) || !(stmt.getExpression() instanceof MethodInvocationTree call)) continue;
+                if (!(call.getMethodSelect() instanceof MemberSelectTree sel) || !sel.getIdentifier().toString().equals("subscribe")) continue;
+                ExpressionTree cur = sel.getExpression();
+                boolean bounded = false;
+                while (cur instanceof MethodInvocationTree prev && prev.getMethodSelect() instanceof MemberSelectTree psel) {
+                    if (bounding.contains(psel.getIdentifier().toString())) {
+                        bounded = true;
+                        break;
+                    }
+                    cur = psel.getExpression();
+                }
+                if (bounded) continue;
+                r.report("medium", r.p.place(f.file, stmt), f.module.id, f.id,
+                    tx("{0} discards the subscription returned by {1}", f.name, "subscribe"),
+                    tx("The result of {0} is not stored for disposal and no bounding operator (such as takeUntil, take, or first) is visible in the chain. Store the subscription or bound its lifetime if the stream can outlive the caller.", "subscribe"), null, null);
             }
         }
     }

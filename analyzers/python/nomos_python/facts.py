@@ -36,7 +36,7 @@ def manifest() -> dict:
         "language": LANGUAGE,
         "version": VERSION,
         "schemaVersion": MANIFEST_VERSION,
-        "paradigms": ["functional", "oop", "structural"],
+        "paradigms": ["concurrency", "functional", "oop", "structural"],
         "files": ["**/*.py"],
         "capabilities": {"semantic": False, "supportedRules": SUPPORTED, "partialAnalysis": False, "sarif": True, "incremental": True},
         "rules": [{"id": i, "category": by_id[i]["category"], "paradigms": sorted(by_id[i]["paradigms"]), "title": by_id[i]["title"]} for i in SUPPORTED],
@@ -48,6 +48,7 @@ def _not_applicable(paradigm: str) -> str:
         "oop": "OOP rule not applicable: module has no classes",
         "functional": "Functional rule not applicable: module shows no functional style",
         "structural": "Structural rule not applicable: module has no free functions or branching",
+        "concurrency": "Concurrency rule not applicable: module shows no concurrency primitives",
     }.get(paradigm, f"Rule for paradigm '{paradigm}' not applicable: no evidence of it in the module")
 
 

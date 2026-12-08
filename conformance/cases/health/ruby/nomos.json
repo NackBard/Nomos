@@ -12,6 +12,7 @@
     "categoryWeights": {
       "Algorithms": 1,
       "CleanCode": 0,
+      "Concurrency": 0,
       "Design": 0,
       "Maintainability": 0,
       "Paradigm": 0,

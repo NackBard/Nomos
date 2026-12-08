@@ -44,7 +44,7 @@ class Config(raw: Map<String, Any?>) {
     fun enabledParadigms(): Set<String> {
         val own = paradigms[LANGUAGE]
         if (own is List<*>) return strings(own).toSet()
-        return setOf("oop", "structural")
+        return setOf("oop", "structural", "concurrency")
     }
 
     /** For each rule outside the selected practices, the message for skippedRules (D-051); null selects all. */

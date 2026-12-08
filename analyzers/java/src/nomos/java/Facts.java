@@ -55,7 +55,7 @@ final class Facts {
         }
         return Json.obj(
             "name", NAME, "language", Config.LANGUAGE, "version", VERSION, "schemaVersion", MANIFEST_VERSION,
-            "paradigms", List.of("functional", "oop", "structural"),
+            "paradigms", List.of("concurrency", "functional", "oop", "structural"),
             "files", List.of("**/*.java"),
             "capabilities", Json.obj("semantic", true, "supportedRules", Rules.SUPPORTED, "partialAnalysis", false, "sarif", true, "incremental", true),
             "rules", rules);
@@ -66,6 +66,7 @@ final class Facts {
             case "oop" -> "OOP rule not applicable: module has no classes";
             case "functional" -> "Functional rule not applicable: module shows no functional style";
             case "structural" -> "Structural rule not applicable: module has no free functions or branching";
+            case "concurrency" -> "Concurrency rule not applicable: module shows no concurrency primitives";
             default -> "Rule for paradigm '" + paradigm + "' not applicable: no evidence of it in the module";
         };
     }

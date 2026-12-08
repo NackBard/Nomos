@@ -40,7 +40,9 @@ def fingerprint(f: Finding) -> str:
 
 # The rules implemented for Python. STR001: the language has no goto; the others are not written (D-057).
 SUPPORTED = [
-    "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009", "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
+    "ALG001", "ALG002", "ALG003", "ALG004", "CC001", "CC002", "CC003", "CC004", "CC009",
+    "CON001", "CON002", "CON003", "CON004", "CON005",
+    "DSN001", "DSN002", "DSN003", "DSN004", "DSN005", "DSN006",
     "FUN005", "MNT001", "MNT002", "MNT003", "MNT004", "OOP001", "OOP002", "OOP003", "OOP004", "OOP005", "PRN007", "SEC001", "SEC003", "STR002", "STR003",
 ]
 
@@ -713,9 +715,139 @@ def _str003(r: Run) -> None:
                      {"metric": "lines", "value": m.file.lines, "threshold": max_file})
 
 
+_PY_BLOCKING = {
+    "time.sleep", "requests.get", "requests.post", "requests.put", "requests.delete", "requests.patch", "requests.head", "requests.request",
+    "urllib.request.urlopen", "subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output", "input",
+}
+_PY_LOCKS = {
+    "threading.Lock", "threading.RLock", "threading.Semaphore", "threading.BoundedSemaphore", "threading.Condition", "threading.Event",
+    "asyncio.Lock", "asyncio.Semaphore", "asyncio.BoundedSemaphore", "asyncio.Condition", "asyncio.Event",
+    "multiprocessing.Lock", "multiprocessing.RLock", "multiprocessing.Semaphore", "Lock", "RLock", "Semaphore",
+}
+_PY_BOUNDING = {"take", "take_until", "take_while", "first", "last", "single"}
+
+
+def _con_call_name(node: ast.AST) -> str:
+    parts = []
+    cur = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+    parts.reverse()
+    return ".".join(parts)
+
+
+def _con001(r: Run) -> None:
+    for f in r.functions():
+        if not f.has_body:
+            continue
+        if not isinstance(f.node, ast.AsyncFunctionDef) and not any(isinstance(n, ast.Await) for n in walk_body(f)):
+            continue
+        for n in walk_body(f):
+            if not isinstance(n, ast.Call):
+                continue
+            name = _con_call_name(n.func)
+            if name not in _PY_BLOCKING:
+                continue
+            r.report("high", r.p.place(f.file, n), f.module.id, f.id,
+                     tx("{0} performs blocking call {1} in an async context", f.name, name),
+                     tx("Synchronous waiting or I/O ({0}) blocks the current thread or event loop instead of yielding control. Prefer an async equivalent or offload blocking work to a dedicated executor.", name))
+
+
+def _con002(r: Run) -> None:
+    for f in r.functions():
+        if not f.has_body:
+            continue
+        for n in walk_body(f):
+            if not isinstance(n, ast.Expr) or not isinstance(n.value, ast.Call):
+                continue
+            name = _con_call_name(n.value.func)
+            if name in ("asyncio.create_task", "asyncio.ensure_future") or name.endswith(".create_task"):
+                r.report("medium", r.p.place(f.file, n), f.module.id, f.id,
+                         tx("{0} starts {1} without awaiting or observing its result", f.name, name),
+                         tx("The started task or coroutine ({0}) is neither awaited, returned, nor attached to a handler or structured scope; failures and lifetime are unobserved.", name))
+
+
+def _con003(r: Run) -> None:
+    for f in r.functions():
+        if not f.has_body:
+            continue
+        def _visit(n, depth):
+            if depth == 0 or not isinstance(n, ast.Await):
+                return
+            r.report("medium", r.p.place(f.file, n), f.module.id, f.id,
+                     tx("{0} awaits inside a loop", f.name),
+                     tx("Each iteration waits for the previous async operation to finish before starting the next. If iterations are independent, batch them (for example with Task.WhenAll, Promise.all, or asyncio.gather); if ordering is required, the loop is intentional."))
+        walk_loops(f, _visit)
+
+
+def _module_has_locks(m) -> bool:
+    for f in module_functions(m):
+        for n in walk_body(f):
+            if isinstance(n, ast.Call) and _con_call_name(n.func) in _PY_LOCKS:
+                return True
+    if m.file.tree is not None:
+        for n in ast.walk(m.file.tree):
+            if isinstance(n, ast.Call) and _con_call_name(n.func) in _PY_LOCKS:
+                return True
+    return False
+
+
+def _con004(r: Run) -> None:
+    for m in r.p.modules:
+        if not r.applies(m) or _module_has_locks(m):
+            continue
+        for g in m.globals:
+            r.report("low", g.place, m.id, "",
+                     tx("Module {0} combines concurrency with unsynchronized mutable state ({1})", m.name, g.name),
+                     tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", g.name))
+        for t in m.types:
+            for member in t.members:
+                if not member.is_static or not member.mutable:
+                    continue
+                r.report("low", r.p.place(m.file, member.node), m.id, t.id,
+                         tx("Module {0} combines concurrency with unsynchronized mutable state ({1})", m.name, member.name),
+                         tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", member.name))
+
+
+def _has_py_bounding(expr: ast.AST) -> bool:
+    cur = expr
+    while isinstance(cur, ast.Call) and isinstance(cur.func, ast.Attribute):
+        if cur.func.attr in _PY_BOUNDING:
+            return True
+        if cur.func.attr == "pipe":
+            for arg in cur.args:
+                if isinstance(arg, ast.Call):
+                    cname = _con_call_name(arg.func).split(".")[-1]
+                    if cname in _PY_BOUNDING:
+                        return True
+        cur = cur.func.value
+    return False
+
+
+def _con005(r: Run) -> None:
+    for f in r.functions():
+        if not f.has_body:
+            continue
+        for n in walk_body(f):
+            if not isinstance(n, ast.Expr) or not isinstance(n.value, ast.Call):
+                continue
+            call = n.value
+            if not (isinstance(call.func, ast.Attribute) and call.func.attr == "subscribe"):
+                continue
+            if _has_py_bounding(call.func.value):
+                continue
+            r.report("medium", r.p.place(f.file, n), f.module.id, f.id,
+                     tx("{0} discards the subscription returned by {1}", f.name, "subscribe"),
+                     tx("The result of {0} is not stored for disposal and no bounding operator (such as takeUntil, take, or first) is visible in the chain. Store the subscription or bound its lifetime if the stream can outlive the caller.", "subscribe"))
+
+
 DETECTORS = {
     "ALG001": _alg001, "ALG002": _alg002, "ALG003": _alg003, "ALG004": _alg004, "CC001": _cc001, "CC002": _cc002, "CC003": _cc003, "CC004": _cc004,
-    "CC009": _cc009, "DSN001": _dsn001, "DSN002": _dsn002, "DSN003": _dsn003, "DSN004": _dsn004, "DSN005": _dsn005, "DSN006": _dsn006, "FUN005": _fun005,
+    "CC009": _cc009, "CON001": _con001, "CON002": _con002, "CON003": _con003, "CON004": _con004, "CON005": _con005,
+    "DSN001": _dsn001, "DSN002": _dsn002, "DSN003": _dsn003, "DSN004": _dsn004, "DSN005": _dsn005, "DSN006": _dsn006, "FUN005": _fun005,
     "MNT001": _mnt001, "MNT002": _mnt002, "MNT003": _mnt003, "MNT004": _mnt004, "OOP001": _oop001, "OOP002": _oop002, "OOP003": _oop003, "OOP004": _oop004,
     "OOP005": _oop005, "PRN007": _prn007, "SEC001": _sec001, "SEC003": _sec003, "STR002": _str002, "STR003": _str003,
 }

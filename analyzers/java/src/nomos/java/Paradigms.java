@@ -30,7 +30,8 @@ import nomos.java.Model.TypeUnit;
 
 /** Paradigm evidence of spec/paradigms.md and the conservative definition of a pure function. */
 final class Paradigms {
-    static final Set<String> ACTIVATING = Set.of("oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions");
+    static final Set<String> ACTIVATING = Set.of("oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions",
+        "conc.async", "conc.threads", "conc.channels", "conc.reactive");
 
     private Paradigms() {
     }
@@ -110,8 +111,72 @@ final class Paradigms {
         add(result, "functional", "fp.higher-order", "functions taking or returning functions", higher, null);
         add(result, "functional", "fp.pure-functions", "functions that provably have no effects (conservative)", pureIds, null);
         add(result, "functional", "fp.immutable-types", "types without mutable state", immutable, null);
+
+        List<String> concAsync = new ArrayList<>();
+        List<String> concThreads = new ArrayList<>();
+        List<String> concChannels = new ArrayList<>();
+        List<String> concReactive = new ArrayList<>();
+        List<String> concLocks = new ArrayList<>();
+        Set<String> asyncTypes = Set.of("CompletableFuture", "CompletionStage", "Future");
+        Set<String> channelTypes = Set.of("BlockingQueue", "ArrayBlockingQueue", "LinkedBlockingQueue", "SubmissionPublisher");
+        Set<String> reactiveTypes = Set.of("Flux", "Mono", "Observable", "Flowable", "Single");
+        Set<String> lockTypes = Set.of("ReentrantLock", "ReadWriteLock", "ReentrantReadWriteLock", "Semaphore", "AtomicInteger", "AtomicLong", "AtomicBoolean", "AtomicReference", "ConcurrentHashMap");
+        for (TypeUnit t : m.types) {
+            for (Member x : t.members) {
+                String typeName = x.tree != null && x.tree.getType() != null ? simpleTypeName(x.tree.getType().toString()) : "";
+                if (channelTypes.contains(typeName)) concChannels.add(t.id);
+                if (reactiveTypes.contains(typeName)) concReactive.add(t.id);
+                if (lockTypes.contains(typeName)) concLocks.add(t.id);
+            }
+        }
+        for (Fn f : p.moduleFunctions(m)) {
+            boolean hasAsync = false;
+            boolean hasThread = false;
+            boolean hasChannel = false;
+            boolean hasReactive = false;
+            boolean hasLock = f.element != null && f.element.getModifiers().contains(Modifier.SYNCHRONIZED);
+            if (f.tree != null && f.tree.getReturnType() != null) {
+                String ret = simpleTypeName(f.tree.getReturnType().toString());
+                if (asyncTypes.contains(ret)) hasAsync = true;
+                if (reactiveTypes.contains(ret)) hasReactive = true;
+            }
+            for (Tree n : Metrics.body(f)) {
+                if (n.getKind() == Tree.Kind.SYNCHRONIZED) hasLock = true;
+                if (n instanceof NewClassTree creation) {
+                    String cname = simpleTypeName(creation.getIdentifier().toString());
+                    if (cname.equals("Thread") || cname.equals("ForkJoinPool")) hasThread = true;
+                    if (channelTypes.contains(cname)) hasChannel = true;
+                    if (lockTypes.contains(cname)) hasLock = true;
+                }
+                if (n instanceof MethodInvocationTree call && call.getMethodSelect() instanceof MemberSelectTree sel) {
+                    String recv = simpleTypeName(sel.getExpression().toString());
+                    String name = sel.getIdentifier().toString();
+                    if (recv.equals("CompletableFuture") || name.equals("supplyAsync") || name.equals("runAsync")) hasAsync = true;
+                    if (recv.equals("Executors") || (recv.equals("Thread") && name.equals("ofVirtual"))) hasThread = true;
+                    if (recv.equals("Flux") || recv.equals("Mono") || recv.equals("Observable") || recv.equals("Flowable") || name.equals("subscribe")) hasReactive = true;
+                }
+            }
+            if (hasAsync) concAsync.add(f.id);
+            if (hasThread) concThreads.add(f.id);
+            if (hasChannel) concChannels.add(f.id);
+            if (hasReactive) concReactive.add(f.id);
+            if (hasLock) concLocks.add(f.id);
+        }
+        add(result, "concurrency", "conc.async", "async functions or futures", concAsync, null);
+        add(result, "concurrency", "conc.threads", "explicit thread or executor launches", concThreads, null);
+        add(result, "concurrency", "conc.channels", "blocking queues and publishers", concChannels, null);
+        add(result, "concurrency", "conc.reactive", "reactive streams and subscriptions", concReactive, null);
+        add(result, "concurrency", "conc.locks", "synchronization primitives", concLocks, null);
+
         result.sort((a, b) -> ((String) a.get("kind")).compareTo((String) b.get("kind")));
         return result;
+    }
+
+    private static String simpleTypeName(String raw) {
+        int lt = raw.indexOf('<');
+        if (lt >= 0) raw = raw.substring(0, lt);
+        int dot = raw.lastIndexOf('.');
+        return dot >= 0 ? raw.substring(dot + 1) : raw;
     }
 
     // Pure functions ----------------------------------------------------------------------------------------------------

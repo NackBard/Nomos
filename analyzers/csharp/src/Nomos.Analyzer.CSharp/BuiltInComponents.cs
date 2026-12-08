@@ -33,5 +33,6 @@ public static class BuiltInComponents
         new SingleResponsibilityAnalyzer(), new OpenClosedAnalyzer(), new LiskovSubstitutionAnalyzer(), new InterfaceSegregationAnalyzer(), new DependencyInversionAnalyzer(),
         new DontRepeatYourselfAnalyzer(), new KeepItSimpleAnalyzer(), new YouArentGonnaNeedItAnalyzer(), new LawOfDemeterAnalyzer(),
         new HardcodedSecretAnalyzer(), new InsecureDeserializationAnalyzer(), new SqlConcatenationAnalyzer(),
+        new BlockingInAsyncAnalyzer(), new UnobservedTaskAnalyzer(), new AwaitInLoopOrLockAnalyzer(), new SharedMutableStateAnalyzer(), new UnmanagedSubscriptionAnalyzer(), new MissingCancellationAnalyzer(),
     ];
 }

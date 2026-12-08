@@ -6,7 +6,8 @@ import ast
 from .metrics import hof_order, walk_body
 from .project import CONSTANT_NAME, FUNCTION_NODES, Fn, FnRef, GlobalRef, MemberRef, Module, Project, TypeRef, TypeUnit, Value
 
-ACTIVATING = {"oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions"}
+ACTIVATING = {"oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions",
+              "conc.async", "conc.threads", "conc.channels", "conc.reactive"}
 
 
 def active_paradigms(evidence: list) -> list:
@@ -72,7 +73,68 @@ def collect_evidence(p: Project, m: Module, pure: set) -> list:
     _add(result, "functional", "fp.lambdas", "lambdas passed as arguments", lambda_owners, len(lambda_owners))
     _add(result, "functional", "fp.higher-order", "functions taking or returning functions", higher)
     _add(result, "functional", "fp.pure-functions", "functions that provably have no effects (conservative)", pure_ids)
+
+    conc_async, conc_threads, conc_channels, conc_reactive, conc_locks = [], [], [], [], []
+    for f in module_functions(m):
+        has_async = isinstance(f.node, ast.AsyncFunctionDef)
+        has_thread = False
+        has_channel = False
+        has_reactive = False
+        has_lock = False
+        for n in walk_body(f):
+            if isinstance(n, (ast.Await, ast.AsyncFor, ast.AsyncWith)):
+                has_async = True
+            elif isinstance(n, ast.Call):
+                name = _call_dotted(n.func)
+                if name.startswith("asyncio."):
+                    if name in ("asyncio.Queue", "asyncio.LifoQueue", "asyncio.PriorityQueue"):
+                        has_channel = True
+                    elif name in ("asyncio.Lock", "asyncio.Semaphore", "asyncio.BoundedSemaphore", "asyncio.Condition", "asyncio.Event"):
+                        has_lock = True
+                    else:
+                        has_async = True
+                elif name in ("threading.Thread", "multiprocessing.Process", "Thread", "Process",
+                              "ThreadPoolExecutor", "ProcessPoolExecutor",
+                              "concurrent.futures.ThreadPoolExecutor", "concurrent.futures.ProcessPoolExecutor"):
+                    has_thread = True
+                elif name in ("queue.Queue", "queue.LifoQueue", "queue.PriorityQueue", "queue.SimpleQueue",
+                              "multiprocessing.Queue", "Queue"):
+                    has_channel = True
+                elif name in ("threading.Lock", "threading.RLock", "threading.Semaphore", "threading.BoundedSemaphore",
+                              "threading.Condition", "threading.Event",
+                              "multiprocessing.Lock", "multiprocessing.RLock", "multiprocessing.Semaphore",
+                              "Lock", "RLock", "Semaphore"):
+                    has_lock = True
+                elif name.endswith(".subscribe") or name in ("Subject", "BehaviorSubject", "ReplaySubject"):
+                    has_reactive = True
+        if has_async:
+            conc_async.append(f.id)
+        if has_thread:
+            conc_threads.append(f.id)
+        if has_channel:
+            conc_channels.append(f.id)
+        if has_reactive:
+            conc_reactive.append(f.id)
+        if has_lock:
+            conc_locks.append(f.id)
+    _add(result, "concurrency", "conc.async", "async functions or operations", conc_async)
+    _add(result, "concurrency", "conc.threads", "explicit thread or parallel task launches", conc_threads)
+    _add(result, "concurrency", "conc.channels", "channels and message queues", conc_channels)
+    _add(result, "concurrency", "conc.reactive", "reactive streams or subscriptions", conc_reactive)
+    _add(result, "concurrency", "conc.locks", "synchronization primitives", conc_locks)
     return sorted(result, key=lambda e: e["kind"])
+
+
+def _call_dotted(node: ast.AST) -> str:
+    parts = []
+    cur = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+    parts.reverse()
+    return ".".join(parts)
 
 
 def pure_functions(p: Project) -> set:

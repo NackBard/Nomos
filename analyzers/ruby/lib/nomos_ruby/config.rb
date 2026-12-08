@@ -45,7 +45,7 @@ module NomosRuby
 
     # D-011: the functional style is opt-in, as in the other analyzers.
     def enabled_paradigms
-      (@paradigms[@language] || %w[oop structural]).to_a
+      (@paradigms[@language] || %w[oop structural concurrency]).to_a
     end
 
     # For each rule outside the selected practices, the message for skippedRules (D-051); nil selects all.

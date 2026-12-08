@@ -65,7 +65,7 @@ public static class Program
             language = Abstractions.Languages.CSharp,
             version = Version,
             schemaVersion = SchemaVersion,
-            paradigms = new[] { Paradigms.Functional, Paradigms.ObjectOriented, Paradigms.Structural },
+            paradigms = new[] { Paradigms.Concurrency, Paradigms.Functional, Paradigms.ObjectOriented, Paradigms.Structural },
             files = new[] { "**/*.cs" },
             capabilities = new
             {

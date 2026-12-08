@@ -98,7 +98,7 @@ public class AnalyzerFixtureTests
     {
         var file = Path.Combine(directory, "nomos.json");
         var config = File.Exists(file) ? NomosConfig.Load(file) : new NomosConfig();
-        config.Languages[Abstractions.Languages.CSharp] = new LanguageConfig { Paradigms = [Paradigms.ObjectOriented, Paradigms.Functional, Paradigms.Structural] };
+        config.Languages[Abstractions.Languages.CSharp] = new LanguageConfig { Paradigms = [Paradigms.ObjectOriented, Paradigms.Functional, Paradigms.Structural, Paradigms.Concurrency] };
         return await new AnalysisEngine(Catalog.Filter(d => d.Id == id)).RunAsync(new AnalysisRequest
         {
             Path = directory,

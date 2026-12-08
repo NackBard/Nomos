@@ -33,10 +33,10 @@ public sealed partial class CSharpLanguageAdapter : ILanguageAdapter, IProjectFi
     public IReadOnlyList<string> FileExtensions { get; } = [".cs"];
 
     /// <inheritdoc />
-    public IReadOnlyList<string> SupportedParadigms { get; } = [Abstractions.Paradigms.ObjectOriented, Abstractions.Paradigms.Functional, Abstractions.Paradigms.Structural];
+    public IReadOnlyList<string> SupportedParadigms { get; } = [Abstractions.Paradigms.ObjectOriented, Abstractions.Paradigms.Functional, Abstractions.Paradigms.Structural, Abstractions.Paradigms.Concurrency];
 
     /// <inheritdoc />
-    public IReadOnlyList<string> DefaultParadigms { get; } = [Abstractions.Paradigms.ObjectOriented, Abstractions.Paradigms.Structural];
+    public IReadOnlyList<string> DefaultParadigms { get; } = [Abstractions.Paradigms.ObjectOriented, Abstractions.Paradigms.Structural, Abstractions.Paradigms.Concurrency];
 
     /// <inheritdoc />
     public Task<AdapterResult> LoadAsync(IReadOnlyList<SourceInput> sources, CancellationToken cancellationToken) =>

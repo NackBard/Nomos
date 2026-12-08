@@ -82,7 +82,7 @@ export class Config {
 
   /** D-011: the functional style is opt-in, like in the C# and Go analyzers. */
   enabledParadigms(): Set<string> {
-    return new Set(this.paradigms[this.language] ?? ["oop", "structural"]);
+    return new Set(this.paradigms[this.language] ?? ["oop", "structural", "concurrency"]);
   }
 
   /**

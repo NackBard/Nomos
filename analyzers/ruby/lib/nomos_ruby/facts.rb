@@ -28,7 +28,7 @@ module NomosRuby
       "language" => LANGUAGE,
       "version" => VERSION,
       "schemaVersion" => MANIFEST_VERSION,
-      "paradigms" => %w[functional oop structural],
+      "paradigms" => %w[concurrency functional oop structural],
       "files" => ["**/*.rb"],
       "capabilities" => { "semantic" => false, "supportedRules" => SUPPORTED, "partialAnalysis" => false, "sarif" => true, "incremental" => true },
       "rules" => SUPPORTED.map { |i| { "id" => i, "category" => by_id[i]["category"], "paradigms" => by_id[i]["paradigms"].sort, "title" => by_id[i]["title"] } }
@@ -39,7 +39,8 @@ module NomosRuby
     {
       "oop" => "OOP rule not applicable: module has no classes",
       "functional" => "Functional rule not applicable: module shows no functional style",
-      "structural" => "Structural rule not applicable: module has no free functions or branching"
+      "structural" => "Structural rule not applicable: module has no free functions or branching",
+      "concurrency" => "Concurrency rule not applicable: module shows no concurrency primitives"
     }.fetch(paradigm) { "Rule for paradigm '#{paradigm}' not applicable: no evidence of it in the module" }
   end
 

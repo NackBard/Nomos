@@ -6,7 +6,8 @@ require_relative "metrics"
 # Paradigm evidence of spec/paradigms.md and the conservative definition of a pure function.
 module NomosRuby
   module Paradigms
-    ACTIVATING = %w[oop.classes str.free-functions str.control-flow fp.higher-order fp.pure-functions].to_set.freeze
+    ACTIVATING = %w[oop.classes str.free-functions str.control-flow fp.higher-order fp.pure-functions
+                    conc.async conc.threads conc.channels conc.reactive].to_set.freeze
     FLOW = %i[if_node unless_node case_node case_match_node while_node until_node for_node].to_set.freeze
 
     module_function
@@ -88,7 +89,48 @@ module NomosRuby
       add(result, "functional", "fp.lambdas", "blocks and lambdas passed as arguments", lambda_owners, lambda_owners.size)
       add(result, "functional", "fp.higher-order", "functions taking blocks or returning functions", higher)
       add(result, "functional", "fp.pure-functions", "functions that provably have no effects (conservative)", pure_ids)
+
+      conc_async = []
+      conc_threads = []
+      conc_channels = []
+      conc_locks = []
+      module_functions(ns).each do |f|
+        has_async = false
+        has_thread = false
+        has_channel = false
+        has_lock = false
+        Metrics.walk_body(f) do |n|
+          next unless n.type == :call_node
+
+          recv = const_name(n.receiver)
+          name = n.name
+          if (recv.nil? && name == :Async) || (recv == "Fiber" && name == :scheduler)
+            has_async = true
+          elsif (recv == "Thread" && %i[new start fork].include?(name)) || (%w[Ractor Fiber].include?(recv) && name == :new)
+            has_thread = true
+          elsif (%w[Queue SizedQueue Thread::Queue Thread::SizedQueue].include?(recv) && name == :new) || (recv == "Ractor" && %i[yield take].include?(name))
+            has_channel = true
+          elsif %w[Mutex Thread::Mutex Monitor].include?(recv) && name == :new
+            has_lock = true
+          end
+        end
+        conc_async << f.id if has_async
+        conc_threads << f.id if has_thread
+        conc_channels << f.id if has_channel
+        conc_locks << f.id if has_lock
+      end
+      add(result, "concurrency", "conc.async", "async operations", conc_async)
+      add(result, "concurrency", "conc.threads", "threads, fibers or ractors", conc_threads)
+      add(result, "concurrency", "conc.channels", "queues and channels", conc_channels)
+      add(result, "concurrency", "conc.locks", "synchronization primitives", conc_locks)
       result.sort_by { |e| e["kind"] }
+    end
+
+    def const_name(node)
+      return nil if node.nil?
+
+      parts = Compat.constant_parts(node)
+      parts ? parts[0].join("::") : nil
     end
 
     # The conservative definition of spec/paradigms.md as a greatest fixed point.

@@ -15,7 +15,7 @@ module NomosRuby
 
   # The rules implemented for Ruby (D-061). STR001: no goto; OOP001: instance variables are never public.
   SUPPORTED = %w[
-    ALG001 ALG002 ALG003 ALG004 CC001 CC002 CC003 CC004 CC009 DSN001 DSN002 DSN003 DSN004 DSN005 DSN006 FUN005 MNT001
+    ALG001 ALG002 ALG003 ALG004 CC001 CC002 CC003 CC004 CC009 CON002 CON004 DSN001 DSN002 DSN003 DSN004 DSN005 DSN006 FUN005 MNT001
     MNT002 MNT003 MNT004 OOP002 OOP003 OOP004 OOP005 PRN007 SEC001 SEC003 STR002 STR003
   ].freeze
 
@@ -779,6 +779,70 @@ module NomosRuby
 
           r.report("high", file_place(file.path), "", "", tx("{0} has {1} lines", file.path, file.lines), tx("The limit is {0}.", max_file),
                    { "metric" => "lines", "value" => file.lines, "threshold" => max_file })
+        end
+      end
+    end
+
+    def con002(r)
+      r.functions.each do |f|
+        next unless f.has_body
+
+        observed = Set.new
+        Metrics.walk_body(f) do |n|
+          if NAMED_WRITES.include?(n.type) && n.value
+            observed << n.value.object_id
+          elsif n.type == :call_node && %i[join value take].include?(n.name) && n.receiver
+            observed << n.receiver.object_id
+          elsif n.type == :return_node && n.arguments
+            Compat.arguments(n).each { |a| observed << a.object_id }
+          end
+        end
+        Metrics.walk_body(f) do |n|
+          next unless n.type == :call_node
+          next if observed.include?(n.object_id)
+
+          recv = Paradigms.const_name(n.receiver)
+          next unless (recv == "Thread" && %i[new start fork].include?(n.name)) || (recv == "Ractor" && n.name == :new)
+
+          call_name = "#{recv}.#{n.name}"
+          r.report("medium", r.place(f, n), f.namespace.id, f.id,
+                   tx("{0} starts {1} without awaiting or observing its result", f.name, call_name),
+                   tx("The started task or coroutine ({0}) is neither awaited, returned, nor attached to a handler or structured scope; failures and lifetime are unobserved.", call_name))
+        end
+      end
+    end
+
+    def module_has_ruby_locks?(ns)
+      Paradigms.module_functions(ns).any? do |f|
+        found = false
+        Metrics.walk_body(f) do |n|
+          next unless n.type == :call_node
+
+          recv = Paradigms.const_name(n.receiver)
+          found = true if %w[Mutex Thread::Mutex Monitor].include?(recv) && n.name == :new
+        end
+        found
+      end
+    end
+
+    def con004(r)
+      r.p.modules.each do |ns|
+        next unless r.applies?(ns)
+        next if module_has_ruby_locks?(ns)
+
+        ns.globals.each do |g|
+          r.report("low", g.place, ns.id, "",
+                   tx("Module {0} combines concurrency with unsynchronized mutable state ({1})", ns.id, g.name),
+                   tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", g.name))
+        end
+        ns.types.each do |t|
+          t.members.each do |member|
+            next unless member.is_static && member.mutable
+
+            r.report("low", r.p.place(member.file, member.node), ns.id, t.id,
+                     tx("Module {0} combines concurrency with unsynchronized mutable state ({1})", ns.id, member.name),
+                     tx("This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.", member.name))
+          end
         end
       end
     end

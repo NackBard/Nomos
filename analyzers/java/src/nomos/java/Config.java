@@ -111,7 +111,7 @@ final class Config {
     Set<String> enabledParadigms() {
         Object own = paradigms.get(LANGUAGE);
         if (own instanceof List<?>) return new HashSet<>(strings(own));
-        return new HashSet<>(List.of("oop", "structural"));
+        return new HashSet<>(List.of("oop", "structural", "concurrency"));
     }
 
     /** For each rule outside the selected practices, the message for skippedRules (D-051); null selects all. */

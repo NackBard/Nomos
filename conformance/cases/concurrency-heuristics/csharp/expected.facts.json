@@ -1,13 +1,13 @@
 {
   "schemaVersion": "1.2.0",
   "analyzer": { "name": "hand-computed", "version": "0.0.0", "language": "csharp" },
-  "files": [ { "path": "Worker.cs", "lines": 33, "loc": 26 } ],
+  "files": [ { "path": "Worker.cs", "lines": 33, "loc": 27 } ],
   "modules": [
     {
       "id": "Conc.Code",
       "name": "Conc.Code",
       "files": ["Worker.cs"],
-      "loc": 26,
+      "loc": 27,
       "metrics": {},
       "paradigmEvidence": [
         { "paradigm": "concurrency", "kind": "conc.async", "count": 4, "description": "async functions or operations", "examples": ["Conc.Code.Worker.BlockingAsync", "Conc.Code.Worker.FireAndForget", "Conc.Code.Worker.SafeAsync", "Conc.Code.Worker.SequentialLoopAsync"] }

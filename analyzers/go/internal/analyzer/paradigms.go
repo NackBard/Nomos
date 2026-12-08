@@ -16,7 +16,8 @@ type Evidence struct {
 	Examples    []string `json:"examples"`
 }
 
-var activating = set("oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions")
+var activating = set("oop.classes", "str.free-functions", "str.control-flow", "fp.higher-order", "fp.pure-functions",
+	"conc.async", "conc.threads", "conc.channels", "conc.reactive")
 
 // ActiveParadigms follows the activation column of spec/paradigms.md.
 func ActiveParadigms(evidence []Evidence) []string {
@@ -119,6 +120,75 @@ func (p *Project) CollectEvidence(m *Module, pure map[*Function]bool) []Evidence
 	addEvidence(&result, "functional", "fp.lambdas", "lambdas passed as arguments", lambdaOwners, lambdas)
 	addEvidence(&result, "functional", "fp.higher-order", "functions taking or returning functions", higher, len(higher))
 	addEvidence(&result, "functional", "fp.pure-functions", "functions that provably have no effects (conservative)", pureIDs, len(pureIDs))
+
+	var concThreads, concChannels, concLocks []string
+	for _, f := range functions {
+		hasThread := false
+		hasChannel := false
+		hasLock := false
+		if f.Sig != nil && f.Sig.Params != nil {
+			for _, field := range f.Sig.Params.List {
+				if _, ok := field.Type.(*ast.ChanType); ok {
+					hasChannel = true
+				}
+			}
+		}
+		inspectBody(f, func(n ast.Node) bool {
+			switch node := n.(type) {
+			case *ast.GoStmt:
+				hasThread = true
+			case *ast.ChanType, *ast.SelectStmt, *ast.SendStmt:
+				hasChannel = true
+			case *ast.UnaryExpr:
+				if node.Op == token.ARROW {
+					hasChannel = true
+				}
+			case *ast.SelectorExpr:
+				if id, ok := node.X.(*ast.Ident); ok {
+					if id.Name == "sync" && (node.Sel.Name == "WaitGroup") {
+						hasThread = true
+					}
+					if id.Name == "errgroup" && node.Sel.Name == "Group" {
+						hasThread = true
+					}
+					if id.Name == "sync" && (node.Sel.Name == "Mutex" || node.Sel.Name == "RWMutex" || node.Sel.Name == "Cond" || node.Sel.Name == "Once" || node.Sel.Name == "Map") {
+						hasLock = true
+					}
+					if id.Name == "atomic" {
+						hasLock = true
+					}
+				}
+			}
+			return true
+		})
+		if hasThread {
+			concThreads = append(concThreads, f.ID)
+		}
+		if hasChannel {
+			concChannels = append(concChannels, f.ID)
+		}
+		if hasLock {
+			concLocks = append(concLocks, f.ID)
+		}
+	}
+	for _, t := range m.Types {
+		if t.Spec != nil {
+			if st, ok := t.Spec.Type.(*ast.StructType); ok && st.Fields != nil {
+				for _, field := range st.Fields.List {
+					if sel, ok := field.Type.(*ast.SelectorExpr); ok {
+						if id, ok := sel.X.(*ast.Ident); ok && id.Name == "sync" && (sel.Sel.Name == "Mutex" || sel.Sel.Name == "RWMutex" || sel.Sel.Name == "Cond" || sel.Sel.Name == "Once" || sel.Sel.Name == "Map") {
+							concLocks = append(concLocks, t.ID)
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	addEvidence(&result, "concurrency", "conc.threads", "goroutines or concurrent tasks", concThreads, len(concThreads))
+	addEvidence(&result, "concurrency", "conc.channels", "channels or message queues", concChannels, len(concChannels))
+	addEvidence(&result, "concurrency", "conc.locks", "synchronization primitives", concLocks, len(concLocks))
+
 	sort.Slice(result, func(i, j int) bool { return result[i].Kind < result[j].Kind })
 	return result
 }
