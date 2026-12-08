@@ -1,6 +1,6 @@
 # Парадигмы и признаки стиля
 
-Парадигма — строковый идентификатор. Набор открыт: новый анализатор может объявить свою парадигму в `manifest.paradigms`, добавив её описание сюда. Известные значения: `oop`, `functional`, `structural`.
+Парадигма — строковый идентификатор. Набор открыт: новый анализатор может объявить свою парадигму в `manifest.paradigms`, добавив её описание сюда. Известные значения: `oop`, `functional`, `structural`, `concurrency`.
 
 ## Принцип применимости
 
@@ -80,6 +80,30 @@
 Для Kotlin (D-059): `oop.classes` — классы и объявления `object` с членами или функциями; `oop.mutable-state-classes` — классы с экземплярным свойством `var`; `fp.immutable-types` — классы, у которых есть экземплярное состояние и всё оно `val` (так выглядит обычный `data class`); `oop.inheritance` — класс, наследующий класс проекта; `oop.abstractions` — интерфейсы, аннотации, абстрактные и `sealed`-классы; `str.free-functions` — функции верхнего уровня, в том числе функции-расширения; `str.global-state` — свойства `var` верхнего уровня, `companion object` и объявлений `object`; `fp.higher-order` — функции, у параметра или результата которых функциональный тип (`(A) -> B`, `fun interface`, функциональный интерфейс Java) или результат без объявленного типа — лямбда; `fp.lambdas` — лямбды, переданные аргументом, в том числе завершающей лямбдой. Своих видов признаков у Kotlin нет: `data`- и `sealed`-классы, функции высшего порядка и функции-расширения ложатся на виды таблиц выше. В определении чистой функции `System.Math` заменяется на `kotlin.math` (функции, импортированные оттуда), `maxOf`, `minOf`, `java.lang.Math` и `java.lang.StrictMath`, `System.String` — на методы значения типа `String`; читать можно параметры, локальные имена, их свойства и свойства `val`, `const val` и значения `enum` проекта; создавать — строки и классы проекта без блоков `init` и вторичных конструкторов; запрещены выражения `object`, локальные классы и функции, вызов значения функционального типа и синтаксис, который разборщик не разобрал. Умолчания конфигурации те же: включены `oop` и `structural`.
 
 Для Ruby (D-061): `oop.classes` — классы с членами или методами; `oop.mutable-state-classes` — классы с изменяемым экземплярным состоянием (свойство с `attr_writer` или `attr_accessor`, переменная экземпляра, которой присваивают вне `initialize` или составным присваиванием, член `Struct.new`); `fp.immutable-types` — классы, у которых есть экземплярное состояние и оно не меняется после `initialize` (так выглядят объекты-значения и `Data.define`); `oop.inheritance` — тип, наследующий класс проекта или подключающий миксин проекта (`include`, `prepend`); `oop.abstractions` — миксины и абстрактные классы; `str.free-functions` — функции модулей (`def self.x` в пространстве имён, `module_function`, `extend self`) и `def` верхнего уровня; `str.control-flow` — функции с ветвлениями, циклами или итерацией блоком; `str.global-state` — глобальные переменные `$x`, которым присваивают, и изменяемое состояние уровня класса (`@@x`, которой присваивают в методе, статические `attr_accessor`); `fp.higher-order` — функции, принимающие блок (`&block`, `yield`), вызывающие параметр или возвращающие лямбду, `proc` или `method(:x)`; `fp.lambdas` — блоки и лямбды, переданные в вызов, кроме блоков итерации (`each`, `times` и другие циклы). Своих видов признаков у Ruby нет. В определении чистой функции операторы — методы, поэтому разрешены арифметика и сравнения (`+`, `-`, `*`, `/`, `%`, `**`, `==`, `<`, `<=>`, `!` и аналоги) на любом получателе; `System.Math` заменяется модулем `Math`, `System.String` — методами значений без эффектов (`to_s`, `to_i`, `abs`, `round`, `length`, `empty?`, `upcase`, `strip`, `include?`, `start_with?` и аналоги) на получателе не из проекта; читать можно параметры, локальные переменные, константы и у `self` — свойства без `writer` и неизменяемые поля; создавать — классы проекта без `initialize`; запрещены блоки и лямбды, `yield`, `super`, `raise`, `puts` и другой ввод-вывод `Kernel`, запись в `@x`, `@@x` и `$x`, чтение `@@x` и `$x`, присваивание атрибуту (`x.y =`), `[]=`, `<<`, методы с `!`, `defined?` и вызов внешней команды. Умолчания конфигурации те же: включены `oop` и `structural`.
+
+### concurrency
+
+| Вид | Признак | Условие активации парадигмы |
+|---|---|---|
+| `conc.async` | асинхронные функции и операции (`async`/`await`, `suspend`, `Promise`/`Task`/`CompletableFuture`) | **да** |
+| `conc.threads` | явный запуск потоков, горутин, пулов задач и параллельных исполнителей | **да** |
+| `conc.channels` | каналы, очереди сообщений и координирующие потоки данных | **да** |
+| `conc.reactive` | реактивные потоки и подписки (`Observable`/`Subject`, `Flux`/`Mono`, `Flow`) | **да** |
+| `conc.locks` | примитивы синхронизации (мьютексы, `lock`/`synchronized`, семафоры, атомики) | нет |
+
+Парадигма `concurrency` активна в модуле, если есть хотя бы один признак с отметкой «да» (`conc.async`, `conc.threads`, `conc.channels` или `conc.reactive`). Сами по себе блокировки (`conc.locks`) парадигму не активируют, но записываются как статистика и используются эвристикой `CON004` как признак явной синхронизации (D-075). Умолчания конфигурации для анализаторов, поддерживающих `concurrency`: парадигма включена наряду с `oop` и `structural`.
+
+#### Соответствие признаков `conc.*` по языкам
+
+| Язык | `conc.async` | `conc.threads` | `conc.channels` | `conc.reactive` | `conc.locks` |
+|---|---|---|---|---|---|
+| **C#** | `async`/`await`, возврат `Task`/`ValueTask`/`IAsyncEnumerable` | `Thread`, `Task.Run`, `Parallel.*`, `ThreadPool` | `Channel<T>`, `BlockingCollection<T>` | `IObservable<T>`, `ISubject<T>`, Rx (`Subscribe`) | `lock`, `Monitor`, `SemaphoreSlim`, `Mutex`, `ReaderWriterLockSlim`, `Interlocked` |
+| **TypeScript / JS** | `async`/`await`, `new Promise`, `Promise.all`/`race`/`allSettled` | `Worker`, `worker_threads` | `MessageChannel`, `BroadcastChannel` | RxJS `Observable`/`Subject`/`BehaviorSubject`/`.subscribe(` | `Atomics`, `Web Locks` (`navigator.locks`) |
+| **Python** | `async def`, `await`, `async for`, `async with`, `asyncio.*` | `threading.Thread`, `multiprocessing.Process`, `ThreadPoolExecutor`, `ProcessPoolExecutor` | `asyncio.Queue`, `queue.Queue`, `multiprocessing.Queue` | RxPY (`Observable`, `.subscribe(`) | `threading.Lock`/`RLock`/`Semaphore`, `asyncio.Lock`/`Semaphore` |
+| **Kotlin** | `suspend fun`, `coroutineScope`, `withContext`, `async`/`await`, `Deferred` | `launch`, `GlobalScope.launch`, `Thread`, `Executors` | `Channel`, `produce`, `actor` | `Flow`, `StateFlow`, `SharedFlow`, `MutableStateFlow`, `collect`, `launchIn` | `Mutex`, `Semaphore`, `@Synchronized`, `synchronized`, `Atomic*` |
+| **Go** | — (модель CSP) | `go` (запуск горутины), `errgroup.Group`, `sync.WaitGroup` | `chan`, `make(chan ...)`, `select`, `<-` | — | `sync.Mutex`, `sync.RWMutex`, `sync.Cond`, `sync/atomic` |
+| **Java** | `CompletableFuture`, `CompletionStage`, `Future` | `Thread`, `Runnable`, `ExecutorService`, `ForkJoinPool`, `Thread.ofVirtual()` | `BlockingQueue`, `ArrayBlockingQueue`, `LinkedBlockingQueue`, `SubmissionPublisher` | Project Reactor (`Flux`/`Mono`), RxJava (`Observable`/`Flowable`/`Single`, `.subscribe(`) | `synchronized`, `ReentrantLock`, `ReadWriteLock`, `Semaphore`, `Atomic*` |
+| **Ruby** | `Async` (`async` gem), `Fiber.scheduler` | `Thread.new`/`start`/`fork`, `Ractor.new`, `Fiber.new` | `Thread::Queue`, `SizedQueue`, `Ractor.yield`/`take` | — | `Mutex`, `Thread::Mutex`, `Monitor`, `MonitorMixin` |
 
 ## Запись признака в facts
 

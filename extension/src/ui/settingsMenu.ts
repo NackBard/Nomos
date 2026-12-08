@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { resolveGraphViewMode } from "../core/graphOps";
 import { resolveCodeLensMode } from "../core/views";
 import { interfaceTranslator } from "./translate";
 
@@ -31,15 +32,22 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
     level: { label: t("By the rule's level"), detail: t("Yellow warnings and red errors as the rule says, in the Problems panel.") },
     off: { label: t("Hidden in the editor"), detail: t("Only in the Findings view.") },
   };
+  const graphViews: Record<string, { label: string; detail: string }> = {
+    auto: { label: t("Auto (ask on large projects)"), detail: t("Shows the graph; offers the DSM matrix when the project exceeds the threshold.") },
+    graph: { label: t("Dependency graph"), detail: t("Always draw the directed layered graph.") },
+    dsm: { label: t("DSM matrix"), detail: t("Always show the Dependency Structure Matrix.") },
+  };
   const on = t("on"), off = t("off");
   for (;;) {
     const settings = vscode.workspace.getConfiguration("nomos");
     const lens = resolveCodeLensMode(settings.get("codeLens", "notable"));
     const look = settings.get<string>("diagnostics", "hint");
     const onSave = settings.get<boolean>("analyzeOnSave", false);
+    const graphView = resolveGraphViewMode(settings.get("graph.viewMode", "auto"));
     const items: (vscode.QuickPickItem & { id: string })[] = [
       { id: "codeLens", label: `$(symbol-numeric) ${t("Metrics above the code")}`, description: (lensModes[lens] ?? lensModes.notable).label, detail: t("CodeLens above functions and types.") },
       { id: "diagnostics", label: `$(eye) ${t("Findings in the editor")}`, description: (looks[look] ?? looks.hint).label, detail: t("The Findings view lists them in every case.") },
+      { id: "graphView", label: `$(type-hierarchy) ${t("Dependency graph view")}`, description: (graphViews[graphView] ?? graphViews.auto).label, detail: t("Switch between the graph and the DSM matrix.") },
       { id: "analyzeOnSave", label: `$(save) ${t("Analyze after saving")}`, description: onSave ? on : off, detail: t("Runs the analysis again after a file is saved.") },
       { id: "practices", label: `$(checklist) ${t("Practices…")}`, detail: t("Which rules run; metrics are shown either way.") },
       { id: "all", label: `$(settings-gear) ${t("All Nomos settings…")}` },
@@ -51,6 +59,11 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
         Object.entries(lensModes).map(([id, m]) => ({ id, label: m.label, detail: m.detail, description: id === lens ? t("current") : undefined })),
         { title: t("Metrics above the code") });
       if (choice && choice.id !== lens) await update("codeLens", choice.id);
+    } else if (picked.id === "graphView") {
+      const choice = await vscode.window.showQuickPick(
+        Object.entries(graphViews).map(([id, v]) => ({ id, label: v.label, detail: v.detail, description: id === graphView ? t("current") : undefined })),
+        { title: t("Dependency graph view") });
+      if (choice && choice.id !== graphView) await update("graph.viewMode", choice.id);
     } else if (picked.id === "analyzeOnSave") await update("analyzeOnSave", !onSave);
     else if (picked.id === "diagnostics") {
       const choice = await vscode.window.showQuickPick(

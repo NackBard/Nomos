@@ -18,6 +18,7 @@ const extension = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const require = createRequire(import.meta.url);
 const { graphPage } = require(path.join(extension, "out", "ui", "graphPage.js"));
 const { buildGraph, buildFocus } = require(path.join(extension, "out", "core", "views.js"));
+const { buildDsm, detectUtilityHubs, extractEgoGraph, filterUtilityHubs, reduceTransitiveEdges } = require(path.join(extension, "out", "core", "graphOps.js"));
 const { focusDiagram, withClasses } = require(path.join(extension, "out", "core", "uml.js"));
 const { graphStrings } = require(path.join(extension, "out", "ui", "graphStrings.js"));
 const { localeOf, readBundle, translator } = require(path.join(extension, "out", "core", "l10n.js"));
@@ -46,11 +47,36 @@ const layerOpt = option("layer") ?? "";
 const reveal = option("reveal") ?? "";
 const opened = (option("open") ?? "").split(",").filter(Boolean);
 const limit = option("limit") ? Number(option("limit")) : undefined;
+const dsmFlag = process.argv.includes("--dsm");
+const hideTransitive = process.argv.includes("--transitive");
+const hideHubs = process.argv.includes("--hubs");
+const egoArg = option("ego") ?? "";
+const [egoCenter, egoModeRaw] = egoArg ? egoArg.split(":") : [undefined, "all"];
+const egoMode = egoModeRaw === "1" || egoModeRaw === "2" || egoModeRaw === "blast" ? egoModeRaw : "all";
 const focusGraph = module ? buildFocus(runs, module, peer, t) : buildGraph(runs, compact ? { opened, limit } : undefined, t);
 if (!focusGraph) throw new Error(`module ${module} is not in ${factsFile}`);
 // --uml draws the types as UML classes, as the check box of the page does (spec/structure.md).
 const uml = process.argv.includes("--uml") && Boolean(module);
-const graph = uml ? withClasses(focusGraph, focusDiagram(runs, module, peer).diagram) : focusGraph;
+let graph = uml ? withClasses(focusGraph, focusDiagram(runs, module, peer).diagram) : focusGraph;
+let hubCount = 0, hiddenNodes = [], hiddenEdges = [], hiddenTransitive = 0;
+if (!module) {
+  hubCount = detectUtilityHubs(graph).size;
+  if (hideHubs && hubCount > 0) {
+    const filtered = filterUtilityHubs(graph, undefined, egoCenter);
+    graph = filtered.graph;
+    hiddenNodes = filtered.hiddenNodes;
+    hiddenEdges = filtered.hiddenEdges;
+  }
+}
+if (egoCenter && egoMode !== "all") {
+  graph = extractEgoGraph(graph, egoCenter, egoMode);
+}
+if (hideTransitive && !uml) {
+  const reduced = reduceTransitiveEdges(graph.edges);
+  graph = { ...graph, edges: reduced.edges };
+  hiddenTransitive = reduced.hiddenCount;
+}
+const dsm = dsmFlag ? buildDsm(runs) : undefined;
 const level = module ? "type" : "module";
 
 // The VS Code theme variables the page uses, for the default dark and light themes.
@@ -62,9 +88,12 @@ const variables = `:root{--vscode-foreground:${theme.fg};--vscode-editor-backgro
 // Stands in for the extension: answers the page's first request with the graph, then clicks the legend and hovers a node.
 const hide = (option("hide") ?? "").split(",").filter(Boolean);
 const hover = option("hover") ?? "";
+const payload = dsmFlag
+  ? { type: "dsm", dsm, reveal: reveal || undefined, inspect: true, strings }
+  : { type: "graph", level, focus: module ? { module, peer } : undefined, graph, uml, compact, direction, reveal: reveal || undefined, opened: opened.length, hideTransitive, hiddenTransitive, hideHubs, hubCount, hiddenNodes, hiddenEdges, egoCenter: egoCenter || undefined, egoMode, inspect: true, strings };
 const host = `
 window.acquireVsCodeApi = () => ({ postMessage(message) {
-  if (message.type === "level") setTimeout(() => window.postMessage({ type: "graph", level: ${JSON.stringify(level)}, focus: ${JSON.stringify(module ? { module, peer } : undefined)}, graph: ${JSON.stringify(graph)}, uml: ${uml}, compact: ${compact}, direction: ${JSON.stringify(direction)}, reveal: ${JSON.stringify(reveal || undefined)}, opened: ${opened.length}, strings: ${JSON.stringify(strings)} }, "*"), 0);
+  if (message.type === "level") setTimeout(() => window.postMessage(${JSON.stringify(payload)}, "*"), 0);
 } });
 window.addEventListener("load", () => setTimeout(() => {
   for (const kind of ${JSON.stringify(hide.map((kind) => strings.kinds[kind]?.name ?? kind))}) [...document.querySelectorAll("#legend button.link")].find((b) => b.textContent === kind)?.click();

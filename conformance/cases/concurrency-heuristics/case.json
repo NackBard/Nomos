@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "1.2.0",
+  "id": "concurrency-heuristics",
+  "title": "CON001-CON006 concurrency heuristics: blocking in async, unobserved tasks, await in loop, shared mutable state, unmanaged subscriptions and missing cancellation",
+  "covers": [
+    "CON001",
+    "CON002",
+    "CON003",
+    "CON004",
+    "CON005",
+    "CON006"
+  ],
+  "languages": [
+    "csharp",
+    "go",
+    "typescript",
+    "javascript",
+    "python",
+    "java",
+    "kotlin",
+    "ruby"
+  ],
+  "expectSarif": true
+}

@@ -363,6 +363,27 @@
           "default": "top-down",
           "description": "%config.graph.direction%"
         },
+        "nomos.graph.viewMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "graph",
+            "dsm"
+          ],
+          "enumDescriptions": [
+            "%config.graph.viewMode.auto%",
+            "%config.graph.viewMode.graph%",
+            "%config.graph.viewMode.dsm%"
+          ],
+          "default": "auto",
+          "description": "%config.graph.viewMode%"
+        },
+        "nomos.graph.dsmThreshold": {
+          "type": "integer",
+          "minimum": 10,
+          "default": 40,
+          "description": "%config.graph.dsmThreshold%"
+        },
         "nomos.ai.review.scope": {
           "type": "string",
           "enum": [

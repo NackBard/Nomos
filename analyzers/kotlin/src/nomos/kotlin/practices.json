@@ -202,5 +202,24 @@
         "description": "Секреты в коде, небезопасная десериализация и SQL, собранный конкатенацией, — как эвристики."
       }
     }
+  },
+  {
+    "id": "concurrency",
+    "title": "Concurrency",
+    "description": "Blocking calls in async code, unobserved background tasks, sequential awaits or locks across await, shared mutable state in concurrent modules, unmanaged reactive subscriptions and cancellation propagation.",
+    "rules": [
+      "CON001",
+      "CON002",
+      "CON003",
+      "CON004",
+      "CON005",
+      "CON006"
+    ],
+    "l10n": {
+      "ru": {
+        "title": "Конкурентность",
+        "description": "Блокирующие вызовы в асинхронном коде, неуправляемые фоновые задачи, последовательные await в циклах и удержание блокировок, разделяемое изменяемое состояние в конкурентных модулях, реактивные подписки без отписки и проброс отмены."
+      }
+    }
   }
 ]

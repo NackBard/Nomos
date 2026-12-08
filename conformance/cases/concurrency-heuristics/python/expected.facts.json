@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.2.0",
+  "analyzer": { "name": "hand-computed", "version": "0.0.0", "language": "python" },
+  "files": [ { "path": "worker.py", "lines": 18, "loc": 11 } ],
+  "modules": [
+    {
+      "id": "worker",
+      "name": "worker",
+      "files": ["worker.py"],
+      "loc": 11,
+      "metrics": {},
+      "paradigmEvidence": [
+        { "paradigm": "concurrency", "kind": "conc.async", "count": 3, "description": "async functions or operations", "examples": ["worker.blocking_async", "worker.fire_and_forget", "worker.sequential_loop"] }
+      ]
+    }
+  ],
+  "types": [],
+  "functions": [
+    { "id": "worker.blocking_async", "name": "blocking_async", "module": "worker", "kind": "function", "visibility": "public", "location": { "file": "worker.py", "startLine": 7 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 0, "lines": 3 } },
+    { "id": "worker.fire_and_forget", "name": "fire_and_forget", "module": "worker", "kind": "function", "visibility": "public", "location": { "file": "worker.py", "startLine": 12 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 0, "lines": 2 } },
+    { "id": "worker.sequential_loop", "name": "sequential_loop", "module": "worker", "kind": "function", "visibility": "public", "location": { "file": "worker.py", "startLine": 16 }, "metrics": { "cyclomatic": 2, "maxNesting": 1, "parameterCount": 1, "lines": 3 } }
+  ],
+  "dependencies": [],
+  "cycles": [],
+  "skippedRules": [
+    { "ruleId": "CON006", "reason": "not-supported", "message": "m" }
+  ],
+  "diagnostics": []
+}

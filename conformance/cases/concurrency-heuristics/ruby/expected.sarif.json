@@ -1,0 +1,6 @@
+{
+  "results": [
+    { "ruleId": "CON002", "file": "worker.rb", "startLine": 5 },
+    { "ruleId": "CON004", "file": "worker.rb", "startLine": 2 }
+  ]
+}

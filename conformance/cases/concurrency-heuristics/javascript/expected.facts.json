@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.2.0",
+  "analyzer": { "name": "hand-computed", "version": "0.0.0", "language": "javascript" },
+  "files": [ { "path": "worker.js", "lines": 19, "loc": 15 } ],
+  "modules": [
+    {
+      "id": "worker",
+      "name": "worker",
+      "files": ["worker.js"],
+      "loc": 15,
+      "metrics": {},
+      "paradigmEvidence": [
+        { "paradigm": "concurrency", "kind": "conc.async", "count": 3, "description": "async functions or operations", "examples": ["worker.blockingAsync", "worker.safeAsync", "worker.sequentialLoop"] },
+        { "paradigm": "concurrency", "kind": "conc.reactive", "count": 1, "description": "reactive streams or subscriptions", "examples": ["worker.subscribeLeak"] }
+      ]
+    }
+  ],
+  "types": [],
+  "functions": [
+    { "id": "worker.blockingAsync", "name": "blockingAsync", "module": "worker", "kind": "function", "visibility": "public", "location": { "file": "worker.js", "startLine": 3 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 1, "lines": 3 } },
+    { "id": "worker.sequentialLoop", "name": "sequentialLoop", "module": "worker", "kind": "function", "visibility": "public", "location": { "file": "worker.js", "startLine": 7 }, "metrics": { "cyclomatic": 2, "maxNesting": 1, "parameterCount": 3, "lines": 5 } },
+    { "id": "worker.subscribeLeak", "name": "subscribeLeak", "module": "worker", "kind": "function", "visibility": "public", "location": { "file": "worker.js", "startLine": 13 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 1, "lines": 3 } },
+    { "id": "worker.safeAsync", "name": "safeAsync", "module": "worker", "kind": "function", "visibility": "public", "location": { "file": "worker.js", "startLine": 17 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 2, "lines": 3 } }
+  ],
+  "dependencies": [],
+  "cycles": [],
+  "skippedRules": [],
+  "diagnostics": []
+}

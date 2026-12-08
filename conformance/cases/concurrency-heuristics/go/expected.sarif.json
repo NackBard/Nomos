@@ -1,0 +1,7 @@
+{
+  "results": [
+    { "ruleId": "CON002", "file": "worker.go", "startLine": 8 },
+    { "ruleId": "CON004", "file": "worker.go", "startLine": 5 },
+    { "ruleId": "CON006", "file": "worker.go", "startLine": 7 }
+  ]
+}

@@ -819,7 +819,9 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       if (event.affectsConfiguration("nomos.diagnostics")) showDiagnostics();
       // The metrics above the code appear or go at once, without a new analysis.
       if (event.affectsConfiguration("nomos.codeLens")) lenses.refresh();
-      if (event.affectsConfiguration("nomos.graph.direction")) refreshGraph();
+      if (event.affectsConfiguration("nomos.graph.direction") || event.affectsConfiguration("nomos.graph.viewMode") || event.affectsConfiguration("nomos.graph.dsmThreshold")) {
+        refreshGraph(event.affectsConfiguration("nomos.graph.viewMode") || event.affectsConfiguration("nomos.graph.dsmThreshold"));
+      }
     }),
     vscode.workspace.onDidSaveTextDocument((document) => {
       if (document.uri.scheme === "file") recordFileChanges([document.uri.fsPath]);

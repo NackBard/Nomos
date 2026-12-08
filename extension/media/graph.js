@@ -8,9 +8,27 @@
   const legend = document.getElementById("legend");
   const colors = Number(legend.dataset.colors);
   const buttons = [...document.querySelectorAll("button[data-level]")];
+  const dirGroup = document.getElementById("dirGroup");
   const dirButtons = [...document.querySelectorAll("button[data-dir]")];
+  const dsmContainer = document.getElementById("dsm");
+  const transitiveBox = document.getElementById("transitiveToggle");
+  const transitiveCheck = document.getElementById("transitive");
+  const hubsBox = document.getElementById("hubsToggle");
+  const hubsCheck = document.getElementById("hubs");
+  const egoGroup = document.getElementById("egoGroup");
+  const egoButtons = [...document.querySelectorAll("button[data-ego]")];
   const relations = document.getElementById("relations");
   const searchInput = document.getElementById("search");
+  let viewKind = "graph";
+  let dsmState = null;
+  let hideTransitiveOn = false;
+  let hiddenTransitiveCount = 0;
+  let hideHubsOn = false;
+  let hubCount = 0;
+  let hiddenHubNodes = [];
+  let hiddenHubEdges = [];
+  let egoCenterId = null;
+  let egoMode = "all";
   let view = { x: 0, y: 0, k: 1 };
   let searchQuery = "";
   let root;
@@ -576,17 +594,35 @@
     drawLinks();
   }
 
+  function updateEgoUI() {
+    const activeNodeId = egoCenterId ?? selectedId;
+    const show = viewKind === "graph" && activeNodeId !== null;
+    egoGroup.hidden = !show;
+    if (!show) return;
+    egoButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ego === egoMode)));
+  }
+
+  function requestEgo(centerId, mode) {
+    egoMode = mode;
+    egoCenterId = mode === "all" ? null : centerId;
+    vscode.postMessage({ type: "ego", egoMode: mode, egoCenter: egoCenterId ?? undefined });
+  }
+
   // The links of one node, one line each, so that "who inherits, calls or uses whom" reads without following curves.
   function describe(node, graph) {
     const names = new Map(graph.nodes.map((n) => [n.id, n.label]));
+    for (const h of hiddenHubNodes) names.set(h.id, h.label);
+    const hubIds = new Set(hiddenHubNodes.map((h) => h.id));
     const lines = [];
-    for (const edge of graph.edges) {
+    const allEdges = hiddenHubEdges.length ? [...graph.edges, ...hiddenHubEdges] : graph.edges;
+    for (const edge of allEdges) {
       if (hidden.has(edge.kind)) continue;
       const outgoing = edge.from === node.id;
       if (!outgoing && edge.to !== node.id) continue;
       const other = outgoing ? edge.to : edge.from;
       const via = edge.via ?? (edge.label ? [`${edge.label}${edge.many ? " [*]" : ""}`] : undefined);
-      lines.push({ order: `${outgoing ? 0 : 1}${edge.kind}${names.get(other)}${edge.label ?? ""}`, verb: outgoing ? kindOf(edge.kind).out : kindOf(edge.kind).in, arrow: outgoing ? "→" : "←", name: names.get(other) ?? other, via, weight: edge.weight });
+      const suffix = hubIds.has(other) ? ` [${S.utilityHubTag}]` : "";
+      lines.push({ order: `${outgoing ? 0 : 1}${edge.kind}${names.get(other)}${edge.label ?? ""}`, verb: outgoing ? kindOf(edge.kind).out : kindOf(edge.kind).in, arrow: outgoing ? "→" : "←", name: `${names.get(other) ?? other}${suffix}`, via, weight: edge.weight });
     }
     lines.sort((x, y) => (x.order < y.order ? -1 : x.order > y.order ? 1 : 0));
     relations.replaceChildren();
@@ -594,9 +630,29 @@
     headRow.className = "rel-head";
     const head = headRow.appendChild(document.createElement("b"));
     head.textContent = node.kind ? `${node.id} (${node.kind})` : node.id;
-    if (node.role !== "folder" && (S.copyAi || S.askAi)) {
-      const actions = headRow.appendChild(document.createElement("span"));
-      actions.className = "rel-actions";
+    const actions = headRow.appendChild(document.createElement("span"));
+    actions.className = "rel-actions";
+    if (node.role === "module" && compactOn && node.folder) {
+      const foldBtn = actions.appendChild(document.createElement("button"));
+      foldBtn.type = "button";
+      foldBtn.className = "rel-btn";
+      foldBtn.textContent = fmt(S.foldFolderBtn, node.folder.slice(node.folder.lastIndexOf("/") + 1));
+      foldBtn.title = S.foldFolderHint;
+      foldBtn.addEventListener("click", () => vscode.postMessage({ type: "foldFolder", folder: node.folder }));
+    }
+    if (node.role !== "folder") {
+      const ego1Btn = actions.appendChild(document.createElement("button"));
+      ego1Btn.type = "button";
+      ego1Btn.className = "rel-btn";
+      ego1Btn.textContent = S.ego1;
+      ego1Btn.title = S.egoHint;
+      ego1Btn.addEventListener("click", () => requestEgo(node.id, "1"));
+      const blastBtn = actions.appendChild(document.createElement("button"));
+      blastBtn.type = "button";
+      blastBtn.className = "rel-btn";
+      blastBtn.textContent = S.egoBlast;
+      blastBtn.title = S.egoHint;
+      blastBtn.addEventListener("click", () => requestEgo(node.id, "blast"));
       const payload = { id: node.id, role: node.role, language: node.language };
       if (S.copyAi) {
         const copyBtn = actions.appendChild(document.createElement("button"));
@@ -895,7 +951,7 @@
     }
     if (searchQuery && scene) {
       const q = searchQuery.toLowerCase();
-      const matched = new Set(scene.graph.nodes.filter((n) => n.name.toLowerCase().includes(q) || n.id.toLowerCase().includes(q)).map((n) => n.id));
+      const matched = new Set(scene.graph.nodes.filter((n) => (n.label ?? "").toLowerCase().includes(q) || n.id.toLowerCase().includes(q)).map((n) => n.id));
       for (const item of items) {
         let near = false;
         for (const id of matched) if (item.ids.has(id)) { near = true; break; }
@@ -1162,17 +1218,31 @@
   const everything = () => [...nodeItems, ...linkItems];
 
   function draw(level, focus, graph, opened, reveal) {
+    viewKind = "graph";
+    dsmState = null;
+    dsmContainer.hidden = true;
+    dsmContainer.replaceChildren();
+    svg.hidden = false;
     buttons.forEach((b) => {
+      b.hidden = false;
       b.setAttribute("aria-pressed", String(b.dataset.level === level));
       if (b.dataset.level === "type") b.disabled = !focus;
     });
+    if (dirGroup) dirGroup.hidden = false;
     dirButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dir === direction)));
     focused = level === "type";
     // UML applies to the types level; the host keeps the choice while the user moves between modules.
     umlBox.hidden = !focused;
     umlCheck.checked = umlOn;
+    compactBox.hidden = false;
     compactCheck.checked = compactOn;
     foldButton.hidden = focused || !compactOn || !opened;
+    transitiveBox.hidden = focused && umlOn;
+    transitiveCheck.checked = hideTransitiveOn;
+    transitiveBox.lastChild.textContent = ` ${hiddenTransitiveCount > 0 ? fmt(S.hideTransitiveCount, hiddenTransitiveCount) : S.hideTransitive}`;
+    hubsBox.hidden = focused || (hubCount === 0 && !hideHubsOn);
+    hubsCheck.checked = hideHubsOn;
+    hubsBox.lastChild.textContent = ` ${hubCount > 0 ? fmt(S.hideHubsCount, hubCount) : S.hideHubs}`;
     for (const node of graph.nodes) if (node.uml) node.box = classBox(node.uml);
     svg.replaceChildren();
     const cyclic = graph.nodes.filter((n) => n.cycle).length;
@@ -1187,14 +1257,16 @@
     scene = null;
     levelRange = null;
     hoveredId = null;
-    selectedId = null;
+    selectedId = egoCenterId;
     expanded.clear();
     legend.replaceChildren();
+    updateEgoUI();
     if (!graph.nodes.length) {
       info.textContent = focused ? fmt(S.noTypeLinks, title(level, focus)) : S.noData;
       return;
     }
     root.classList.toggle("busy", graph.edges.filter((e) => e.via?.length).length > NAMED);
+    root.classList.toggle("dense", graph.nodes.length > 35 || graph.edges.length > 100);
     const box = svg.getBoundingClientRect();
     const top = bar.getBoundingClientRect().bottom;
     // The layout places one route per pair of nodes; the links of a pair follow it in lanes.
@@ -1271,23 +1343,268 @@
     view.k = Math.min(availW / (right - left), availH / (lower - upper), 1.5);
     view.x = box.width / 2 - view.k * (left + right) / 2;
     view.y = top + 12 + availH / 2 - view.k * (upper + lower) / 2;
-    const revealed = reveal ? index.get(reveal) : undefined;
+    const revealed = reveal ? index.get(reveal) : (egoCenterId ? index.get(egoCenterId) : undefined);
     if (revealed) {
       selectedId = revealed.id;
       const mark = marks.find((m) => m.node.id === revealed.id);
       if (mark) mark.circle.classList.add("selected");
-      view.k = Math.min(1.2, Math.max(view.k, 0.9));
-      view.x = box.width / 2 - view.k * revealed.x;
-      view.y = top + 12 + availH / 2 - view.k * revealed.y;
+      if (reveal) {
+        view.k = Math.min(1.2, Math.max(view.k, 0.9));
+        view.x = box.width / 2 - view.k * revealed.x;
+        view.y = top + 12 + availH / 2 - view.k * revealed.y;
+      }
       describe(revealed, graph);
+      updateEgoUI();
     }
     drawLinks();
   }
 
+  // ---- Dependency Structure Matrix (DSM, Stage 29) --------------------------------------------------------------
+
+  function describeDsmModule(dsm, idx) {
+    const node = dsm.nodes[idx];
+    relations.replaceChildren();
+    const headRow = relations.appendChild(document.createElement("div"));
+    headRow.className = "rel-head";
+    const head = headRow.appendChild(document.createElement("b"));
+    head.textContent = `${idx + 1}. ${node.id}`;
+    const actions = headRow.appendChild(document.createElement("span"));
+    actions.className = "rel-actions";
+    const payload = { id: node.id, role: "module", language: node.language };
+    if (S.copyAi) {
+      const copyBtn = actions.appendChild(document.createElement("button"));
+      copyBtn.type = "button";
+      copyBtn.className = "rel-btn";
+      copyBtn.textContent = S.copyAi;
+      copyBtn.title = S.copyAiTip || "";
+      copyBtn.addEventListener("click", () => vscode.postMessage({ type: "copyAi", node: payload }));
+    }
+    if (S.askAi) {
+      const askBtn = actions.appendChild(document.createElement("button"));
+      askBtn.type = "button";
+      askBtn.className = "rel-btn";
+      askBtn.textContent = S.askAi;
+      askBtn.title = S.askAiTip || "";
+      askBtn.addEventListener("click", () => vscode.postMessage({ type: "askAi", node: payload }));
+    }
+    const outCells = dsm.cells.filter((c) => c.row === idx);
+    const inCells = dsm.cells.filter((c) => c.col === idx);
+    if (!outCells.length && !inCells.length) {
+      const none = relations.appendChild(document.createElement("div"));
+      none.className = "hint";
+      none.textContent = S.noLinks;
+      return;
+    }
+    for (const c of outCells) {
+      const row = relations.appendChild(document.createElement("div"));
+      const verb = row.appendChild(document.createElement("span"));
+      verb.className = "verb";
+      verb.textContent = `${S.dsmDependsOn} → `;
+      const target = dsm.nodes[c.col];
+      row.append(`${target.label} (${c.weight})${c.backEdge ? ` · ${S.cycle}` : ""}`);
+    }
+    for (const c of inCells) {
+      const row = relations.appendChild(document.createElement("div"));
+      const verb = row.appendChild(document.createElement("span"));
+      verb.className = "verb";
+      verb.textContent = `${S.dsmDependedBy} ← `;
+      const source = dsm.nodes[c.row];
+      row.append(`${source.label} (${c.weight})${c.backEdge ? ` · ${S.cycle}` : ""}`);
+    }
+  }
+
+  function describeDsmCell(dsm, cell) {
+    const from = dsm.nodes[cell.row];
+    const to = dsm.nodes[cell.col];
+    relations.replaceChildren();
+    const head = relations.appendChild(document.createElement("b"));
+    head.textContent = `${from.id} → ${to.id}`;
+    const detail = relations.appendChild(document.createElement("div"));
+    const kindNames = cell.kinds.map((k) => kindOf(k).name).join(", ");
+    detail.textContent = `${kindNames} (${cell.weight})${cell.backEdge ? ` · ${S.dsmBack}` : ""}`;
+  }
+
+  function updateDsmSearch() {
+    if (!dsmState) return;
+    const { dsm, rowHeaders, colHeaders, cellGrid } = dsmState;
+    const q = searchQuery.toLowerCase();
+    const matched = new Set();
+    if (q) {
+      dsm.nodes.forEach((n, i) => {
+        if (n.label.toLowerCase().includes(q) || n.id.toLowerCase().includes(q)) matched.add(i);
+      });
+    }
+    const filtering = Boolean(q);
+    dsm.nodes.forEach((_, i) => {
+      const dim = filtering && !matched.has(i);
+      rowHeaders[i].classList.toggle("dsm-dim", dim);
+      colHeaders[i].classList.toggle("dsm-dim", dim);
+    });
+    for (let r = 0; r < dsm.nodes.length; r++) {
+      for (let c = 0; c < dsm.nodes.length; c++) {
+        const dim = filtering && !matched.has(r) && !matched.has(c);
+        cellGrid[r][c].classList.toggle("dsm-dim", dim);
+      }
+    }
+  }
+
+  function drawDsm(dsm, reveal) {
+    viewKind = "dsm";
+    scene = null;
+    svg.hidden = true;
+    svg.replaceChildren();
+    dsmContainer.hidden = false;
+    dsmContainer.replaceChildren();
+    buttons.forEach((b) => { b.hidden = true; });
+    if (dirGroup) dirGroup.hidden = true;
+    umlBox.hidden = true;
+    compactBox.hidden = true;
+    foldButton.hidden = true;
+    transitiveBox.hidden = true;
+    hubsBox.hidden = true;
+    egoGroup.hidden = true;
+
+    info.textContent = dsm.nodes.length
+      ? fmt(S.dsmSummary, dsm.nodes.length, dsm.cells.length, dsm.backEdgeCount)
+      : S.dsmNoData;
+
+    legend.replaceChildren();
+    const addLegend = (cls, text) => {
+      const entry = document.createElement("span");
+      const dot = entry.appendChild(document.createElement("i"));
+      dot.className = cls;
+      entry.append(text);
+      legend.appendChild(entry);
+    };
+    addLegend("dsm-fwd", S.dsmForward);
+    addLegend("dsm-back", S.dsmBack);
+    addLegend("dsm-diag", S.dsmDiagonal);
+
+    relations.replaceChildren();
+    const hint = relations.appendChild(document.createElement("div"));
+    hint.className = "hint";
+    hint.textContent = S.dsmHint + (inspectOn ? ` ${S.inspectHint}` : "");
+
+    dsmContainer.style.top = `${bar.getBoundingClientRect().bottom}px`;
+
+    if (!dsm.nodes.length) {
+      dsmState = null;
+      return;
+    }
+
+    const cellLookup = new Map();
+    for (const c of dsm.cells) cellLookup.set(`${c.row}:${c.col}`, c);
+
+    const table = document.createElement("table");
+    table.className = "dsm-table";
+    const thead = table.appendChild(document.createElement("thead"));
+    const headRow = thead.appendChild(document.createElement("tr"));
+    const corner = headRow.appendChild(document.createElement("th"));
+    corner.className = "dsm-corner";
+    corner.textContent = `${S.modules} (${dsm.nodes.length})`;
+
+    const colHeaders = [];
+    const rowHeaders = [];
+    const cellGrid = Array.from({ length: dsm.nodes.length }, () => []);
+    let crossRow = -1, crossCol = -1;
+
+    const setCross = (r, c) => {
+      if (crossRow >= 0) {
+        rowHeaders[crossRow].classList.remove("dsm-cross");
+        for (const td of cellGrid[crossRow]) td.classList.remove("dsm-cross");
+      }
+      if (crossCol >= 0) {
+        colHeaders[crossCol].classList.remove("dsm-cross");
+        for (let i = 0; i < dsm.nodes.length; i++) cellGrid[i][crossCol].classList.remove("dsm-cross");
+      }
+      crossRow = r;
+      crossCol = c;
+      if (r >= 0) {
+        rowHeaders[r].classList.add("dsm-cross");
+        for (const td of cellGrid[r]) td.classList.add("dsm-cross");
+      }
+      if (c >= 0) {
+        colHeaders[c].classList.add("dsm-cross");
+        for (let i = 0; i < dsm.nodes.length; i++) cellGrid[i][c].classList.add("dsm-cross");
+      }
+    };
+
+    dsm.nodes.forEach((node, colIdx) => {
+      const th = headRow.appendChild(document.createElement("th"));
+      th.className = `dsm-col${node.cycle ? " cycle" : ""}`;
+      th.title = `${colIdx + 1}. ${node.id}`;
+      const inner = th.appendChild(document.createElement("div"));
+      inner.textContent = `${colIdx + 1}. ${node.label}`;
+      th.addEventListener("mouseenter", () => { setCross(-1, colIdx); describeDsmModule(dsm, colIdx); });
+      th.addEventListener("mouseleave", () => setCross(-1, -1));
+      th.addEventListener("click", () => clicked(() => vscode.postMessage({ type: "focus", module: node.id })));
+      th.addEventListener("dblclick", () => inspect({ id: node.id, role: "module", language: node.language }));
+      colHeaders.push(th);
+    });
+
+    const tbody = table.appendChild(document.createElement("tbody"));
+    dsm.nodes.forEach((node, rowIdx) => {
+      const tr = tbody.appendChild(document.createElement("tr"));
+      const th = tr.appendChild(document.createElement("th"));
+      th.className = `dsm-row${node.cycle ? " cycle" : ""}`;
+      th.title = `${rowIdx + 1}. ${node.id}`;
+      const idxSpan = th.appendChild(document.createElement("span"));
+      idxSpan.className = "dsm-idx";
+      idxSpan.textContent = String(rowIdx + 1);
+      const dot = th.appendChild(document.createElement("span"));
+      dot.className = `dsm-dot layer-${Math.min(node.layer, colors - 1)}`;
+      th.append(node.label);
+      th.addEventListener("mouseenter", () => { setCross(rowIdx, -1); describeDsmModule(dsm, rowIdx); });
+      th.addEventListener("mouseleave", () => setCross(-1, -1));
+      th.addEventListener("click", () => clicked(() => vscode.postMessage({ type: "focus", module: node.id })));
+      th.addEventListener("dblclick", () => inspect({ id: node.id, role: "module", language: node.language }));
+      rowHeaders.push(th);
+
+      dsm.nodes.forEach((colNode, colIdx) => {
+        const td = tr.appendChild(document.createElement("td"));
+        td.className = "dsm-cell";
+        const cell = cellLookup.get(`${rowIdx}:${colIdx}`);
+        if (rowIdx === colIdx) {
+          td.classList.add("diag");
+          td.textContent = "·";
+          td.title = node.id;
+        } else if (cell) {
+          if (cell.backEdge) td.classList.add(cell.weight >= 5 ? "back-hi" : "back");
+          else td.classList.add(cell.weight >= 8 ? "fwd-hi" : cell.weight >= 3 ? "fwd-med" : "fwd");
+          td.textContent = String(cell.weight);
+          td.title = `${node.label} → ${colNode.label} (${cell.weight})${cell.backEdge ? ` · ${S.dsmBack}` : ""}`;
+          td.addEventListener("click", () => vscode.postMessage({ type: "focus", module: node.id, peer: colNode.id }));
+        }
+        td.addEventListener("mouseenter", () => {
+          setCross(rowIdx, colIdx);
+          if (cell) describeDsmCell(dsm, cell);
+          else describeDsmModule(dsm, rowIdx);
+        });
+        td.addEventListener("mouseleave", () => setCross(-1, -1));
+        cellGrid[rowIdx].push(td);
+      });
+    });
+
+    dsmContainer.appendChild(table);
+    dsmState = { dsm, rowHeaders, colHeaders, cellGrid };
+
+    if (reveal) {
+      const idx = dsm.nodes.findIndex((n) => n.id === reveal);
+      if (idx >= 0) {
+        rowHeaders[idx].classList.add("dsm-selected");
+        colHeaders[idx].classList.add("dsm-selected");
+        rowHeaders[idx].scrollIntoView({ block: "center", inline: "center" });
+        describeDsmModule(dsm, idx);
+      }
+    }
+    if (searchQuery) updateDsmSearch();
+  }
+
   function clearSelection() {
-    if (selectedId === null) return;
+    if (selectedId === null && egoCenterId === null) return;
     selectedId = null;
     for (const m of marks) m.circle.classList.remove("selected");
+    updateEgoUI();
     updateHighlight();
     apply();
   }
@@ -1320,10 +1637,19 @@
   dirButtons.forEach((b) => b.addEventListener("click", () => vscode.postMessage({ type: "direction", direction: b.dataset.dir })));
   umlCheck.addEventListener("change", () => vscode.postMessage({ type: "uml", on: umlCheck.checked }));
   compactCheck.addEventListener("change", () => vscode.postMessage({ type: "compact", on: compactCheck.checked }));
+  transitiveCheck.addEventListener("change", () => vscode.postMessage({ type: "transitive", on: transitiveCheck.checked }));
+  hubsCheck.addEventListener("change", () => vscode.postMessage({ type: "hubs", on: hubsCheck.checked }));
+  egoButtons.forEach((b) => b.addEventListener("click", () => {
+    const mode = b.dataset.ego;
+    const center = egoCenterId ?? selectedId;
+    if (mode === "all" || center) requestEgo(center, mode);
+  }));
   foldButton.addEventListener("click", () => vscode.postMessage({ type: "fold" }));
   window.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    if (expanded.size) {
+    if (egoMode !== "all") {
+      requestEgo(null, "all");
+    } else if (expanded.size) {
       expanded.clear();
       drawLinks();
     } else if (selectedId !== null) {
@@ -1335,14 +1661,35 @@
     }
   });
   window.addEventListener("message", (event) => {
+    if (event.data.type === "dsm") {
+      S = event.data.strings;
+      inspectOn = event.data.inspect === true;
+      if (searchInput && S.searchPlaceholder) searchInput.placeholder = S.searchPlaceholder;
+      drawDsm(event.data.dsm, event.data.reveal);
+      return;
+    }
     if (event.data.type !== "graph") return;
     S = event.data.strings;
     umlOn = event.data.uml === true;
     compactOn = event.data.compact !== false;
+    hideTransitiveOn = event.data.hideTransitive === true;
+    hiddenTransitiveCount = event.data.hiddenTransitive ?? 0;
+    hideHubsOn = event.data.hideHubs === true;
+    hubCount = event.data.hubCount ?? 0;
+    hiddenHubNodes = event.data.hiddenNodes ?? [];
+    hiddenHubEdges = event.data.hiddenEdges ?? [];
+    egoCenterId = event.data.egoCenter ?? null;
+    egoMode = event.data.egoMode ?? "all";
     inspectOn = event.data.inspect === true;
     direction = event.data.direction === "left-right" ? "left-right" : "top-down";
     compactBox.title = S.compactHint;
     compactBox.lastChild.textContent = ` ${S.compact}`;
+    transitiveBox.title = S.hideTransitiveHint;
+    hubsBox.title = S.hideHubsHint;
+    egoGroup.title = S.egoHint;
+    egoButtons.forEach((b) => {
+      b.textContent = b.dataset.ego === "1" ? S.ego1 : b.dataset.ego === "2" ? S.ego2 : b.dataset.ego === "blast" ? S.egoBlast : S.egoAll;
+    });
     foldButton.textContent = S.fold;
     foldButton.title = S.foldHint;
     buttons.forEach((b) => (b.textContent = b.dataset.level === "type" ? S.types : S.modules));
@@ -1358,25 +1705,41 @@
   if (searchInput) {
     searchInput.addEventListener("input", () => {
       searchQuery = searchInput.value.trim();
-      updateHighlight();
+      if (viewKind === "dsm") updateDsmSearch();
+      else updateHighlight();
     });
     searchInput.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         searchInput.value = "";
         searchQuery = "";
         searchInput.blur();
-        updateHighlight();
-      } else if (event.key === "Enter" && searchQuery && scene) {
+        if (viewKind === "dsm") updateDsmSearch();
+        else updateHighlight();
+      } else if (event.key === "Enter" && searchQuery) {
         const q = searchQuery.toLowerCase();
-        const found = scene.graph.nodes.find((n) => n.name.toLowerCase().includes(q) || n.id.toLowerCase().includes(q));
-        if (found) {
-          selectedId = found.id;
-          updateHighlight();
-          describe(found, scene.graph);
-          const rect = svg.getBoundingClientRect();
-          view.x = rect.width / 2 - found.x * view.k;
-          view.y = rect.height / 2 - found.y * view.k;
-          apply();
+        if (viewKind === "dsm" && dsmState) {
+          const idx = dsmState.dsm.nodes.findIndex((n) => n.label.toLowerCase().includes(q) || n.id.toLowerCase().includes(q));
+          if (idx >= 0) {
+            dsmState.rowHeaders.forEach((h) => h.classList.remove("dsm-selected"));
+            dsmState.colHeaders.forEach((h) => h.classList.remove("dsm-selected"));
+            dsmState.rowHeaders[idx].classList.add("dsm-selected");
+            dsmState.colHeaders[idx].classList.add("dsm-selected");
+            dsmState.rowHeaders[idx].scrollIntoView({ block: "center", inline: "center" });
+            describeDsmModule(dsmState.dsm, idx);
+          }
+        } else if (scene) {
+          const found = scene.graph.nodes.find((n) => (n.label ?? "").toLowerCase().includes(q) || n.id.toLowerCase().includes(q));
+          if (found) {
+            selectedId = found.id;
+            for (const m of marks) m.circle.classList.toggle("selected", m.node.id === found.id);
+            updateEgoUI();
+            updateHighlight();
+            describe(found, scene.graph);
+            const rect = svg.getBoundingClientRect();
+            view.x = rect.width / 2 - found.x * view.k;
+            view.y = rect.height / 2 - found.y * view.k;
+            apply();
+          }
         }
       }
     });

@@ -526,6 +526,202 @@
     }
   },
   {
+    "id": "CON001",
+    "category": "Concurrency",
+    "title": "Blocking call in async context",
+    "description": "A synchronous blocking call (such as Task.Wait, .Result, Thread.Sleep, time.sleep, *Sync I/O) inside an async or suspending function.",
+    "rationale": "Blocking a worker thread or event loop inside async code can stall other tasks and cause thread-pool starvation or deadlocks.",
+    "paradigms": [
+      "concurrency"
+    ],
+    "severity": "major",
+    "confidence": "high",
+    "threshold": {},
+    "l10n": {
+      "ru": {
+        "title": "Блокирующий вызов в асинхронном контексте",
+        "description": "Синхронный блокирующий вызов (Task.Wait, .Result, Thread.Sleep, time.sleep, синхронный ввод-вывод *Sync) внутри асинхронной или suspend-функции.",
+        "rationale": "Блокировка потока или цикла событий внутри асинхронного кода останавливает другие задачи и может привести к голоданию пула потоков или взаимоблокировке."
+      }
+    },
+    "messages": {
+      "blockingCall": {
+        "text": "{0} performs blocking call {1} in an async context",
+        "ru": "{0} выполняет блокирующий вызов {1} в асинхронном контексте"
+      },
+      "blockingExplain": {
+        "text": "Synchronous waiting or I/O ({0}) blocks the current thread or event loop instead of yielding control. Prefer an async equivalent or offload blocking work to a dedicated executor.",
+        "ru": "Синхронное ожидание или ввод-вывод ({0}) блокирует текущий поток или цикл событий вместо передачи управления. Предпочтительнее асинхронный аналог или вынос блокирующей работы в отдельный исполнитель."
+      }
+    }
+  },
+  {
+    "id": "CON002",
+    "category": "Concurrency",
+    "title": "Unobserved background task",
+    "description": "A fire-and-forget async operation or background task started without awaiting, storing its handle, or attaching error handling (such as async void, unawaited Task/Promise, detached create_task, bare goroutine without coordination, GlobalScope.launch).",
+    "rationale": "Exceptions from unobserved tasks can be lost or crash the process, and the caller cannot wait for clean shutdown.",
+    "paradigms": [
+      "concurrency"
+    ],
+    "severity": "major",
+    "confidence": "medium",
+    "threshold": {},
+    "l10n": {
+      "ru": {
+        "title": "Неуправляемая фоновая задача",
+        "description": "Запуск асинхронной операции или фоновой задачи без ожидания, сохранения дескриптора или обработки ошибок (async void, не-awaited Task/Promise, create_task без ссылки, горутина без координации, GlobalScope.launch).",
+        "rationale": "Исключения из неуправляемых задач теряются или аварийно завершают процесс, а вызывающий код не может дождаться их корректной остановки."
+      }
+    },
+    "messages": {
+      "asyncVoid": {
+        "text": "{0} is declared async void",
+        "ru": "{0} объявлена как async void"
+      },
+      "asyncVoidExplain": {
+        "text": "Exceptions thrown by an async void method cannot be caught by the caller and typically crash the process. Return Task unless this is a framework event handler.",
+        "ru": "Исключения из метода async void нельзя перехватить у вызывающего, и они обычно аварийно завершают процесс. Возвращайте Task, если это не обработчик события фреймворка."
+      },
+      "unobservedTask": {
+        "text": "{0} starts {1} without awaiting or observing its result",
+        "ru": "{0} запускает {1} без ожидания и наблюдения за результатом"
+      },
+      "unobservedTaskExplain": {
+        "text": "The started task or coroutine ({0}) is neither awaited, returned, nor attached to a handler or structured scope; failures and lifetime are unobserved.",
+        "ru": "Запущенная задача или корутина ({0}) не ожидается, не возвращается и не привязана к обработчику или структурированной области; её ошибки и время жизни не контролируются."
+      }
+    }
+  },
+  {
+    "id": "CON003",
+    "category": "Concurrency",
+    "title": "Sequential await in loop or lock held across await",
+    "description": "An await expression inside a loop body that serializes potentially independent operations, or a synchronization lock held across an await or blocking suspension point.",
+    "rationale": "Awaiting inside a loop turns parallelizable I/O into sequential latency; holding a lock across a suspension point can block other tasks or cause deadlocks.",
+    "paradigms": [
+      "concurrency"
+    ],
+    "severity": "minor",
+    "confidence": "medium",
+    "threshold": {},
+    "l10n": {
+      "ru": {
+        "title": "Последовательный await в цикле или блокировка через await",
+        "description": "Выражение await внутри тела цикла, сериализующее потенциально независимые операции, либо удержание блокировки через точку приостановки await.",
+        "rationale": "Ожидание на каждой итерации превращает параллельный ввод-вывод в последовательную задержку; удержание блокировки через точку приостановки тормозит другие задачи и грозит взаимоблокировкой."
+      }
+    },
+    "messages": {
+      "awaitInLoop": {
+        "text": "{0} awaits inside a loop",
+        "ru": "{0} выполняет await внутри цикла"
+      },
+      "awaitInLoopExplain": {
+        "text": "Each iteration waits for the previous async operation to finish before starting the next. If iterations are independent, batch them (for example with Task.WhenAll, Promise.all, or asyncio.gather); if ordering is required, the loop is intentional.",
+        "ru": "Каждая итерация ждёт завершения предыдущей асинхронной операции перед запуском следующей. Если итерации независимы, их можно объединить (Task.WhenAll, Promise.all, asyncio.gather); если порядок обязателен, цикл оправдан."
+      },
+      "lockAcrossAwait": {
+        "text": "{0} holds a lock across an await point",
+        "ru": "{0} удерживает блокировку через точку await"
+      },
+      "lockAcrossAwaitExplain": {
+        "text": "Holding a synchronization lock ({0}) while suspended at await keeps other tasks blocked for the full duration of the async call and risks deadlocks.",
+        "ru": "Удержание примитива синхронизации ({0}) во время приостановки на await блокирует остальные задачи на всё время асинхронного вызова и создаёт риск взаимоблокировки."
+      }
+    }
+  },
+  {
+    "id": "CON004",
+    "category": "Concurrency",
+    "title": "Shared mutable state in concurrent module",
+    "description": "A module with active concurrency evidence that also exposes module-level mutable state or shared mutable fields without visible synchronization primitives.",
+    "rationale": "Unsynchronized shared mutable state accessed from concurrent tasks or threads is a frequent source of race conditions and non-deterministic bugs.",
+    "paradigms": [
+      "concurrency"
+    ],
+    "severity": "major",
+    "confidence": "low",
+    "threshold": {},
+    "l10n": {
+      "ru": {
+        "title": "Разделяемое изменяемое состояние в конкурентном модуле",
+        "description": "Модуль с активными признаками конкурентности содержит изменяемое состояние уровня модуля или разделяемые изменяемые поля без видимых примитивов синхронизации.",
+        "rationale": "Несинхронизированное разделяемое изменяемое состояние при обращении из конкурентных задач или потоков часто приводит к состояниям гонки и недетерминированным ошибкам."
+      }
+    },
+    "messages": {
+      "sharedMutable": {
+        "text": "Module {0} combines concurrency with unsynchronized mutable state ({1})",
+        "ru": "Модуль {0} сочетает конкурентность с несинхронизированным изменяемым состоянием ({1})"
+      },
+      "sharedMutableExplain": {
+        "text": "This module has active concurrency evidence but no visible synchronization primitives (conc.locks), while exposing mutable state ({0}). Verify whether concurrent tasks can access it simultaneously; this is a module-level heuristic, not a race proof.",
+        "ru": "В модуле активна парадигма конкурентности, но нет видимых примитивов синхронизации (conc.locks), при этом присутствует изменяемое состояние ({0}). Проверьте, возможен ли одновременный доступ из конкурентных задач; это эвристика уровня модуля, а не доказательство гонки."
+      }
+    }
+  },
+  {
+    "id": "CON005",
+    "category": "Concurrency",
+    "title": "Unmanaged reactive subscription",
+    "description": "A reactive subscription call (such as subscribe or collect) whose returned Disposable/Subscription/Job is discarded without a lifecycle-bounding operator (such as takeUntil, take, first).",
+    "rationale": "Subscriptions that are never disposed or bounded keep references alive and leak memory or continue handling events after the owner is gone.",
+    "paradigms": [
+      "concurrency"
+    ],
+    "severity": "minor",
+    "confidence": "medium",
+    "threshold": {},
+    "l10n": {
+      "ru": {
+        "title": "Неуправляемая реактивная подписка",
+        "description": "Вызов подписки на реактивный поток (subscribe или collect), возвращаемый Disposable/Subscription/Job которого отбрасывается без оператора ограничения жизненного цикла (takeUntil, take, first).",
+        "rationale": "Подписки без отписки и ограничения времени жизни удерживают ссылки в памяти и продолжают обрабатывать события после завершения владельца."
+      }
+    },
+    "messages": {
+      "unmanagedSub": {
+        "text": "{0} discards the subscription returned by {1}",
+        "ru": "{0} отбрасывает подписку, возвращённую {1}"
+      },
+      "unmanagedSubExplain": {
+        "text": "The result of {0} is not stored for disposal and no bounding operator (such as takeUntil, take, or first) is visible in the chain. Store the subscription or bound its lifetime if the stream can outlive the caller.",
+        "ru": "Результат {0} не сохраняется для отписки, и в цепочке не видно оператора ограничения (takeUntil, take, first). Сохраните подписку или ограничьте её время жизни, если поток может пережить вызывающего."
+      }
+    }
+  },
+  {
+    "id": "CON006",
+    "category": "Concurrency",
+    "title": "Missing cancellation propagation",
+    "description": "A public async or concurrent function performing I/O or waiting without accepting a cancellation parameter (CancellationToken, context.Context, AbortSignal) where the language idiom expects explicit cancellation propagation.",
+    "rationale": "Without a cancellation parameter, callers cannot abort in-flight work on timeouts or shutdown.",
+    "paradigms": [
+      "concurrency"
+    ],
+    "severity": "minor",
+    "confidence": "low",
+    "threshold": {},
+    "l10n": {
+      "ru": {
+        "title": "Отсутствие проброса отмены",
+        "description": "Публичная асинхронная или конкурентная функция, выполняющая ожидание или ввод-вывод без параметра отмены (CancellationToken, context.Context, AbortSignal), где идиома языка предполагает явный проброс отмены.",
+        "rationale": "Без параметра отмены вызывающий код не может прервать выполняемую работу при таймауте или остановке сервиса."
+      }
+    },
+    "messages": {
+      "missingCancel": {
+        "text": "Public async function {0} does not accept a cancellation parameter ({1})",
+        "ru": "Публичная асинхронная функция {0} не принимает параметр отмены ({1})"
+      },
+      "missingCancelExplain": {
+        "text": "Accepting {0} lets callers cancel pending work on timeouts or shutdown. Ignore this heuristic for short local helpers or callbacks fixed by an external interface.",
+        "ru": "Параметр {0} позволяет вызывающему прерывать выполняемую работу при таймауте или остановке. Игнорируйте эту эвристику для коротких локальных вспомогательных функций или колбэков с фиксированной сигнатурой."
+      }
+    }
+  },
+  {
     "id": "CS.NAM001",
     "category": "CleanCode",
     "title": "Naming conventions",

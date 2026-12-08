@@ -55,8 +55,10 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .dim { opacity: .12; }
   /* Edges skipping more than one level stay quiet until a connected node or level is focused (D-070). */
   .skip { opacity: .22; }
-  .skip.near { opacity: 1; }
-  .skip.dim { opacity: .06; }
+  .dense .skip { opacity: .08; }
+  .dense .edge { stroke-opacity: .52; }
+  .skip.near, .dense .skip.near { opacity: 1; }
+  .skip.dim, .dense .skip.dim { opacity: .05; }
   /* Level bands behind the graph (D-070). */
   .band-bg { fill: var(--vscode-foreground); fill-opacity: .025; pointer-events: none; }
   .band-bg.band-alt { fill-opacity: .05; }
@@ -93,7 +95,35 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   #relations b { display: block; word-break: break-word; }
   #relations .verb { color: var(--vscode-descriptionForeground); }
   #relations .hint { color: var(--vscode-descriptionForeground); }
-  #umlToggle, #compactToggle { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  #umlToggle, #compactToggle, #transitiveToggle, #hubsToggle { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  .ego-group { display: inline-flex; gap: 2px; align-items: center; }
+  .ego-group button { padding: 3px 8px; font-size: 11px; }
+  /* Dependency Structure Matrix (DSM, Stage 29). */
+  #dsm { position: fixed; left: 0; right: 0; bottom: 0; top: 44px; overflow: auto; padding: 14px 18px 80px; box-sizing: border-box; }
+  .dsm-table { border-collapse: separate; border-spacing: 2px; font-size: 11px; }
+  .dsm-table th, .dsm-table td { padding: 0; text-align: center; vertical-align: middle; }
+  .dsm-corner { position: sticky; top: 0; left: 0; z-index: 4; background: var(--vscode-editor-background); text-align: left !important; padding: 4px 8px !important; color: var(--vscode-descriptionForeground); font-weight: 500; }
+  .dsm-col { position: sticky; top: 0; z-index: 3; background: var(--vscode-editor-background); width: 26px; min-width: 26px; max-width: 26px; height: 118px; vertical-align: bottom !important; cursor: pointer; user-select: none; }
+  .dsm-col > div { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 110px; padding: 4px 2px; margin: 0 auto; color: var(--vscode-foreground); font-weight: 500; }
+  .dsm-col.cycle > div, .dsm-row.cycle { color: var(--vscode-errorForeground); }
+  .dsm-row { position: sticky; left: 0; z-index: 2; background: var(--vscode-editor-background); text-align: left !important; white-space: nowrap; padding: 2px 10px 2px 6px !important; cursor: pointer; user-select: none; font-weight: 500; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+  .dsm-idx { display: inline-block; min-width: 20px; text-align: right; margin-right: 6px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+  .dsm-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .dsm-cell { width: 24px; height: 24px; min-width: 24px; border-radius: 4px; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent); transition: opacity .12s ease, outline-color .12s ease; }
+  .dsm-cell.diag { background: color-mix(in srgb, var(--vscode-foreground) 12%, transparent); color: var(--vscode-descriptionForeground); }
+  .dsm-cell.fwd { background: color-mix(in srgb, #2b8eea 26%, var(--vscode-editor-background)); color: var(--vscode-foreground); cursor: pointer; }
+  .dsm-cell.fwd-med { background: color-mix(in srgb, #2b8eea 48%, var(--vscode-editor-background)); color: #fff; cursor: pointer; }
+  .dsm-cell.fwd-hi { background: color-mix(in srgb, #2b8eea 72%, var(--vscode-editor-background)); color: #fff; cursor: pointer; }
+  .dsm-cell.back { background: color-mix(in srgb, var(--vscode-errorForeground) 38%, var(--vscode-editor-background)); color: var(--vscode-foreground); cursor: pointer; box-shadow: inset 0 0 0 1px var(--vscode-errorForeground); }
+  .dsm-cell.back-hi { background: color-mix(in srgb, var(--vscode-errorForeground) 70%, var(--vscode-editor-background)); color: #fff; cursor: pointer; box-shadow: inset 0 0 0 1px var(--vscode-errorForeground); }
+  .dsm-hl { outline: 1.5px solid var(--vscode-focusBorder, var(--vscode-foreground)); outline-offset: -1px; }
+  .dsm-cross { background-color: color-mix(in srgb, var(--vscode-foreground) 10%, transparent); }
+  .dsm-row.dsm-cross, .dsm-col.dsm-cross { background: color-mix(in srgb, var(--vscode-foreground) 12%, var(--vscode-editor-background)); }
+  .dsm-row.dsm-selected, .dsm-col.dsm-selected { background: color-mix(in srgb, var(--vscode-button-background) 28%, var(--vscode-editor-background)); }
+  .dsm-dim { opacity: .22; }
+  #legend i.dsm-fwd { border-radius: 3px; background: color-mix(in srgb, #2b8eea 55%, var(--vscode-editor-background)); }
+  #legend i.dsm-back { border-radius: 3px; background: color-mix(in srgb, var(--vscode-errorForeground) 65%, var(--vscode-editor-background)); }
+  #legend i.dsm-diag { border-radius: 3px; background: color-mix(in srgb, var(--vscode-foreground) 18%, var(--vscode-editor-background)); }
   /* The compact view (D-064): a bundle and a trunk are neutral lines, as thick as what they hold; the badge counts the links. */
   .edge.bundle, .edge.trunk { stroke: var(--vscode-foreground); stroke-opacity: .6; }
   .head.bundle { fill: var(--vscode-foreground); fill-opacity: .85; }
@@ -131,8 +161,9 @@ ${Object.entries(UML_COLORS).map(([kind, color]) => `  .kind-${kind} { stroke: $
 </style>
 </head>
 <body>
-<div id="bar"><button data-level="module">${escape(strings.modules)}</button><button data-level="type">${escape(strings.types)}</button><span class="dir-group"><button data-dir="top-down" title="${escape(strings.topDownHint)}">${escape(strings.topDown)}</button><button data-dir="left-right" title="${escape(strings.leftRightHint)}">${escape(strings.leftRight)}</button></span><input id="search" type="search" placeholder="${escape(strings.searchPlaceholder)}" autocomplete="off"><label id="umlToggle" title="${escape(strings.umlHint)}" hidden><input type="checkbox" id="uml"><span> ${escape(strings.uml)}</span></label><label id="compactToggle" title="${escape(strings.compactHint)}"><input type="checkbox" id="compact" checked><span> ${escape(strings.compact)}</span></label><button id="fold" title="${escape(strings.foldHint)}" hidden>${escape(strings.fold)}</button><span id="info"></span><div id="legend" data-colors="${LAYER_COLORS.length}"></div></div>
+<div id="bar"><button data-level="module">${escape(strings.modules)}</button><button data-level="type">${escape(strings.types)}</button><span class="dir-group" id="dirGroup"><button data-dir="top-down" title="${escape(strings.topDownHint)}">${escape(strings.topDown)}</button><button data-dir="left-right" title="${escape(strings.leftRightHint)}">${escape(strings.leftRight)}</button></span><input id="search" type="search" placeholder="${escape(strings.searchPlaceholder)}" autocomplete="off"><label id="umlToggle" title="${escape(strings.umlHint)}" hidden><input type="checkbox" id="uml"><span> ${escape(strings.uml)}</span></label><label id="compactToggle" title="${escape(strings.compactHint)}"><input type="checkbox" id="compact" checked><span> ${escape(strings.compact)}</span></label><button id="fold" title="${escape(strings.foldHint)}" hidden>${escape(strings.fold)}</button><label id="transitiveToggle" title="${escape(strings.hideTransitiveHint)}"><input type="checkbox" id="transitive"><span> ${escape(strings.hideTransitive)}</span></label><label id="hubsToggle" title="${escape(strings.hideHubsHint)}" hidden><input type="checkbox" id="hubs"><span> ${escape(strings.hideHubs)}</span></label><span class="ego-group" id="egoGroup" title="${escape(strings.egoHint)}" hidden><button data-ego="all">${escape(strings.egoAll)}</button><button data-ego="1">${escape(strings.ego1)}</button><button data-ego="2">${escape(strings.ego2)}</button><button data-ego="blast">${escape(strings.egoBlast)}</button></span><span id="info"></span><div id="legend" data-colors="${LAYER_COLORS.length}"></div></div>
 <svg id="graph"></svg>
+<div id="dsm" hidden></div>
 <div id="relations"></div>
 <script nonce="${nonce}" src="${script}"></script>
 </body>

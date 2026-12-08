@@ -1,0 +1,8 @@
+{
+  "results": [
+    { "ruleId": "CON001", "file": "worker.py", "startLine": 8 },
+    { "ruleId": "CON002", "file": "worker.py", "startLine": 13 },
+    { "ruleId": "CON003", "file": "worker.py", "startLine": 18 },
+    { "ruleId": "CON004", "file": "worker.py", "startLine": 4 }
+  ]
+}

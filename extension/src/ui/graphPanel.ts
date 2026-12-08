@@ -3,9 +3,23 @@ import path from "node:path";
 import * as vscode from "vscode";
 import { inspectCommand } from "../core/bundle";
 import type { AnalysisRun } from "../core/model";
+import {
+  DefaultDsmThreshold,
+  buildDsm,
+  countModuleGraphSize,
+  detectUtilityHubs,
+  extractEgoGraph,
+  filterUtilityHubs,
+  isLargeGraph,
+  reduceTransitiveEdges,
+  resolveDsmThreshold,
+  resolveGraphView,
+  resolveGraphViewMode,
+} from "../core/graphOps";
+import type { EgoMode, ResolvedGraphView } from "../core/graphOps";
 import { focusDiagram, moduleOfUtility, withClasses } from "../core/uml";
 import { buildFocus, buildGraph, neighbourGroup } from "../core/views";
-import type { GraphDirection, GraphLevel } from "../core/views";
+import type { GraphDirection, GraphEdge, GraphLevel, GraphNode } from "../core/views";
 import { graphPage } from "./graphPage";
 import { graphStrings } from "./graphStrings";
 import { interfaceTranslator } from "./translate";
@@ -20,12 +34,21 @@ let runsOf: () => AnalysisRun[] = () => [];
 // Types as UML classes; the choice stays while the user moves between modules.
 let uml = false;
 let stale = false;
-// The compact view (D-064) is remembered across sessions; the folders the person opened, while the panel lives.
+// The compact view (D-064) and graph decluttering toggles are remembered across sessions.
 const CompactKey = "nomos.graph.compact";
+const TransitiveKey = "nomos.graph.hideTransitive";
+const HubsKey = "nomos.graph.hideHubs";
 let memory: vscode.Memento | undefined;
 let opened: string[] = [];
-/** One-shot module id to center and highlight on the module graph (Stage 22). */
+let closed: string[] = [];
+/** Ego-graph focus state (Stage 29): keeps the focused node and depth across redraws on the same level. */
+let egoCenter: string | undefined;
+let egoMode: EgoMode = "all";
+/** One-shot module id to center and highlight on the module graph or DSM (Stage 22, 29). */
 let pendingReveal: string | undefined;
+/** Session answer to the large-project DSM prompt in `auto` mode (Stage 29). */
+let sessionViewChoice: ResolvedGraphView | undefined;
+let promptInFlight = false;
 
 function page(webview: vscode.Webview, script: vscode.Uri): string {
   const t = interfaceTranslator();
@@ -42,27 +65,146 @@ function graphDirection(): GraphDirection {
   return value === "left-right" ? "left-right" : "top-down";
 }
 
-function send(): void {
+async function resolveModuleView(runs: AnalysisRun[]): Promise<ResolvedGraphView | undefined> {
+  const config = vscode.workspace.getConfiguration("nomos");
+  const mode = resolveGraphViewMode(config.get("graph.viewMode", "auto"));
+  const threshold = resolveDsmThreshold(config.get("graph.dsmThreshold", DefaultDsmThreshold));
+  const size = countModuleGraphSize(runs);
+  const large = isLargeGraph(size.modules, size.edges, threshold);
+  const decision = resolveGraphView(mode, large, sessionViewChoice);
+  if (!decision.shouldPrompt) return decision.view;
+  if (promptInFlight) return undefined;
+
+  promptInFlight = true;
+  try {
+    const t = interfaceTranslator();
+    const openDsm = t("Open DSM");
+    const showGraphBtn = t("Show Graph");
+    const alwaysDsm = t("Always DSM");
+    const alwaysGraph = t("Always Graph");
+    const answer = await vscode.window.showWarningMessage(
+      t("This project is large ({0} modules, {1} links): the dependency graph may look crowded. Open the Dependency Structure Matrix (DSM) instead?", size.modules, size.edges),
+      openDsm,
+      showGraphBtn,
+      alwaysDsm,
+      alwaysGraph,
+    );
+    if (answer === openDsm) {
+      sessionViewChoice = "dsm";
+    } else if (answer === alwaysDsm) {
+      sessionViewChoice = "dsm";
+      await config.update("graph.viewMode", "dsm", vscode.ConfigurationTarget.Global);
+    } else if (answer === alwaysGraph) {
+      sessionViewChoice = "graph";
+      await config.update("graph.viewMode", "graph", vscode.ConfigurationTarget.Global);
+    } else {
+      sessionViewChoice = "graph";
+    }
+    return sessionViewChoice;
+  } finally {
+    promptInFlight = false;
+  }
+}
+
+async function send(): Promise<void> {
   if (!panel) return;
   // A hidden page has no size to fit the graph to, so it gets the data when it is shown.
   stale = !panel.visible;
   if (stale) return;
   const t = interfaceTranslator();
-  const shown = focus && buildFocus(runsOf(), focus.module, focus.peer, t);
+  const runs = runsOf();
+  const shown = focus && buildFocus(runs, focus.module, focus.peer, t);
   if (!shown) {
     focus = undefined;
     level = "module";
   }
+
+  if (level === "module" && runs.length) {
+    const view = await resolveModuleView(runs);
+    if (!view || !panel || !panel.visible) return;
+    if (view === "dsm") {
+      panel.title = t("Nomos: Dependency Matrix (DSM)");
+      const dsm = buildDsm(runs);
+      const reveal = pendingReveal;
+      pendingReveal = undefined;
+      void panel.webview.postMessage({
+        type: "dsm",
+        dsm,
+        reveal,
+        inspect: inspector() !== undefined,
+        strings: graphStrings(t),
+      });
+      return;
+    }
+  }
+
+  panel.title = t("Nomos: Dependency Graph");
   const compact = memory?.get<boolean>(CompactKey, true) ?? true;
+  const hideTransitive = memory?.get<boolean>(TransitiveKey, false) ?? false;
+  const hideHubs = memory?.get<boolean>(HubsKey, false) ?? false;
   const direction = graphDirection();
-  let graph = level === "type" && shown ? shown : buildGraph(runsOf(), compact ? { opened } : undefined, t);
+  let graph = level === "type" && shown ? shown : buildGraph(runs, compact ? { opened, closed } : undefined, t);
   if (level === "type" && shown && uml && focus) {
-    const classes = focusDiagram(runsOf(), focus.module, focus.peer);
+    const classes = focusDiagram(runs, focus.module, focus.peer);
     if (classes) graph = withClasses(shown, classes.diagram);
   }
+
+  // Utility hubs filtering applies on the module level only.
+  let hubCount = 0;
+  let hiddenNodes: GraphNode[] = [];
+  let hiddenEdges: GraphEdge[] = [];
+  if (level === "module") {
+    const detected = detectUtilityHubs(graph);
+    hubCount = detected.size;
+    if (hideHubs && hubCount > 0) {
+      const filtered = filterUtilityHubs(graph, undefined, egoCenter);
+      graph = filtered.graph;
+      hiddenNodes = filtered.hiddenNodes;
+      hiddenEdges = filtered.hiddenEdges;
+    }
+  }
+
+  // Ego-graph subgraph extraction around the selected node.
+  if (egoCenter && egoMode !== "all") {
+    if (graph.nodes.some((n) => n.id === egoCenter)) {
+      graph = extractEgoGraph(graph, egoCenter, egoMode);
+    } else {
+      egoCenter = undefined;
+      egoMode = "all";
+    }
+  }
+
+  // Transitive edge reduction (non-UML graphs).
+  let hiddenTransitive = 0;
+  if (hideTransitive && !(level === "type" && uml)) {
+    const reduced = reduceTransitiveEdges(graph.edges);
+    graph = { ...graph, edges: reduced.edges };
+    hiddenTransitive = reduced.hiddenCount;
+  }
+
   const reveal = level === "module" ? pendingReveal : undefined;
   pendingReveal = undefined;
-  void panel.webview.postMessage({ type: "graph", level, focus, graph, uml, compact, direction, reveal, opened: opened.length, inspect: inspector() !== undefined, strings: graphStrings(t) });
+  void panel.webview.postMessage({
+    type: "graph",
+    level,
+    focus,
+    graph,
+    uml,
+    compact,
+    direction,
+    reveal,
+    opened: opened.length + closed.length,
+    hideTransitive,
+    hiddenTransitive,
+    hideHubs,
+    hubCount,
+    hiddenNodes,
+    hiddenEdges,
+    egoCenter,
+    egoMode,
+    inspect: inspector() !== undefined,
+    strings: graphStrings(t),
+  });
 }
 
 /** The module or pair the types level of the graph shows, if any. */
@@ -71,8 +213,9 @@ export function graphFocus(): { module: string; peer?: string } | undefined {
 }
 
 /** Shows fresh facts in the open graph, if there is one. */
-export function refreshGraph(): void {
-  send();
+export function refreshGraph(resetViewChoice = false): void {
+  if (resetViewChoice) sessionViewChoice = undefined;
+  void send();
 }
 
 /** Shows code in the group next to the graph, reusing its preview tab; with no such group the graph's group is split. */
@@ -97,12 +240,32 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
   panel.onDidDispose(() => {
     panel = undefined;
     opened = [];
+    closed = [];
+    egoCenter = undefined;
+    egoMode = "all";
     pendingReveal = undefined;
+    sessionViewChoice = undefined;
   });
   panel.onDidChangeViewState(() => {
-    if (stale) send();
+    if (stale) void send();
   });
-  panel.webview.onDidReceiveMessage(async (message: { type: string; level?: GraphLevel; module?: string; peer?: string; language?: string; file?: string; line?: number; on?: boolean; folder?: string; role?: string; id?: string; direction?: GraphDirection; node?: GraphNodeInput }) => {
+  panel.webview.onDidReceiveMessage(async (message: {
+    type: string;
+    level?: GraphLevel;
+    module?: string;
+    peer?: string;
+    language?: string;
+    file?: string;
+    line?: number;
+    on?: boolean;
+    folder?: string;
+    role?: string;
+    id?: string;
+    direction?: GraphDirection;
+    node?: GraphNodeInput;
+    egoMode?: EgoMode;
+    egoCenter?: string;
+  }) => {
     if (message.type === "inspect" && message.id) {
       const command = inspector();
       const root = runs().find((r) => r.language === message.language)?.root;
@@ -117,27 +280,49 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
       else await askAiAboutGraphNode(run, node, t);
     } else if (message.type === "direction" && (message.direction === "top-down" || message.direction === "left-right")) {
       await vscode.workspace.getConfiguration("nomos").update("graph.direction", message.direction, vscode.ConfigurationTarget.Global);
-      send();
+      void send();
     } else if (message.type === "compact") {
       await context.globalState.update(CompactKey, message.on === true);
-      send();
+      void send();
+    } else if (message.type === "transitive") {
+      await context.globalState.update(TransitiveKey, message.on === true);
+      void send();
+    } else if (message.type === "hubs") {
+      await context.globalState.update(HubsKey, message.on === true);
+      void send();
+    } else if (message.type === "ego") {
+      egoMode = message.egoMode === "1" || message.egoMode === "2" || message.egoMode === "blast" ? message.egoMode : "all";
+      egoCenter = egoMode === "all" ? undefined : message.egoCenter;
+      void send();
     } else if (message.type === "unfold" && message.folder !== undefined) {
-      if (!opened.includes(message.folder)) opened.push(message.folder);
-      send();
+      const target = message.folder;
+      closed = closed.filter((f) => f !== target && !target.startsWith(`${f}/`));
+      if (!opened.includes(target)) opened.push(target);
+      void send();
+    } else if (message.type === "foldFolder" && message.folder !== undefined) {
+      const target = message.folder;
+      opened = opened.filter((f) => f !== target && !f.startsWith(`${target}/`));
+      if (!closed.includes(target)) closed.push(target);
+      void send();
     } else if (message.type === "fold") {
       opened = [];
-      send();
+      closed = [];
+      void send();
     } else if (message.type === "uml") {
       uml = message.on === true;
-      send();
+      void send();
     } else if (message.type === "level") {
       level = message.level === "type" && focus ? "type" : "module";
       if (level === "type" && focus) focus = { module: focus.module };
-      send();
+      egoCenter = undefined;
+      egoMode = "all";
+      void send();
     } else if (message.type === "focus" && message.module) {
       focus = { module: message.module, peer: message.peer };
       level = "type";
-      send();
+      egoCenter = undefined;
+      egoMode = "all";
+      void send();
     } else if (message.type === "open" && message.file) {
       const run = runs().find((r) => r.language === message.language);
       if (!run) return;
@@ -147,14 +332,19 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
   });
 }
 
-/** Opens the module graph, unfolds the target module's folder if needed, and centers + highlights the node (Stage 22). */
+/** Opens the module graph (or DSM), unfolds the target module's folder if needed, and centers + highlights the node (Stage 22, 29). */
 export function revealModuleInGraph(context: vscode.ExtensionContext, runs: () => AnalysisRun[], target: { module: string; folder: string }): void {
-  if (target.folder && !opened.includes(target.folder)) opened.push(target.folder);
+  if (target.folder) {
+    closed = closed.filter((f) => f !== target.folder && !target.folder.startsWith(`${f}/`));
+    if (!opened.includes(target.folder)) opened.push(target.folder);
+  }
   level = "module";
+  egoCenter = undefined;
+  egoMode = "all";
   pendingReveal = target.module;
   const existed = panel !== undefined;
   showGraph(context, runs, false);
-  if (existed) send();
+  if (existed) void send();
 }
 
 /** Moves the graph out of the main window, which keeps the whole screen for the code. */

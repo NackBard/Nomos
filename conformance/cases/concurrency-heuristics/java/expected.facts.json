@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1.3.0",
+  "analyzer": { "name": "hand-computed", "version": "0.0.0", "language": "java" },
+  "files": [ { "path": "Worker.java", "lines": 16, "loc": 12 } ],
+  "modules": [
+    {
+      "id": "conc.code",
+      "name": "conc.code",
+      "files": ["Worker.java"],
+      "loc": 12,
+      "metrics": {},
+      "paradigmEvidence": [
+        { "paradigm": "concurrency", "kind": "conc.async", "count": 2, "description": "async functions or futures", "examples": ["conc.code.Worker.blockingFuture", "conc.code.Worker.fireAndForget"] }
+      ]
+    }
+  ],
+  "types": [
+    { "id": "conc.code.Worker", "name": "Worker", "module": "conc.code", "kind": "class", "isAbstract": false, "location": { "file": "Worker.java", "startLine": 5 }, "metrics": { "lines": 12, "memberCount": 3, "methodCount": 2 } }
+  ],
+  "functions": [
+    { "id": "conc.code.Worker.blockingFuture", "name": "blockingFuture", "module": "conc.code", "type": "conc.code.Worker", "kind": "method", "visibility": "public", "location": { "file": "Worker.java", "startLine": 8 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 1, "lines": 4 } },
+    { "id": "conc.code.Worker.fireAndForget", "name": "fireAndForget", "module": "conc.code", "type": "conc.code.Worker", "kind": "method", "visibility": "public", "location": { "file": "Worker.java", "startLine": 13 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 0, "lines": 3 } }
+  ],
+  "dependencies": [],
+  "cycles": [],
+  "skippedRules": [
+    { "ruleId": "CON003", "reason": "not-supported", "message": "m" },
+    { "ruleId": "CON006", "reason": "not-supported", "message": "m" }
+  ],
+  "diagnostics": []
+}

@@ -31,6 +31,17 @@ Empty paradigms mean the rule applies to any module. The templates of finding me
 | CC009 | Empty catch | major | oop, structural, functional | A catch block with no statements and no comment. | — |
 | CS.NAM001 | Naming conventions | info | oop, structural, functional | Types, methods and properties in PascalCase, interfaces start with I, parameters in camelCase; one-letter parameters of public methods. | — |
 
+## Concurrency
+
+| Id | Title | Severity | Paradigms | What it looks at | Default threshold |
+|---|---|---|---|---|---|
+| CON001 | Blocking call in async context | major | concurrency | A synchronous blocking call (such as Task.Wait, .Result, Thread.Sleep, time.sleep, *Sync I/O) inside an async or suspending function. | — |
+| CON002 | Unobserved background task | major | concurrency | A fire-and-forget async operation or background task started without awaiting, storing its handle, or attaching error handling (such as async void, unawaited Task/Promise, detached create_task, bare goroutine without coordination, GlobalScope.launch). | — |
+| CON003 | Sequential await in loop or lock held across await | minor | concurrency | An await expression inside a loop body that serializes potentially independent operations, or a synchronization lock held across an await or blocking suspension point. | — |
+| CON004 | Shared mutable state in concurrent module | major | concurrency | A module with active concurrency evidence that also exposes module-level mutable state or shared mutable fields without visible synchronization primitives. | — |
+| CON005 | Unmanaged reactive subscription | minor | concurrency | A reactive subscription call (such as subscribe or collect) whose returned Disposable/Subscription/Job is discarded without a lifecycle-bounding operator (such as takeUntil, take, first). | — |
+| CON006 | Missing cancellation propagation | minor | concurrency | A public async or concurrent function performing I/O or waiting without accepting a cancellation parameter (CancellationToken, context.Context, AbortSignal) where the language idiom expects explicit cancellation propagation. | — |
+
 ## Design
 
 | Id | Title | Severity | Paradigms | What it looks at | Default threshold |
@@ -124,3 +135,4 @@ A practice is a set of rules you can choose: `practices` in `nomos.json` or the 
 | performance | Performance | Estimates of time and space complexity, quadratic patterns and allocations in hot loops. | ALG001, ALG002, ALG003, ALG004 |
 | patterns | Design patterns | Recognized patterns (singleton, factory, strategy, observer, decorator, repository, builder) and anti-patterns (service locator, anemic model, middle man). | PAT001, PAT002, PAT003, PAT004, PAT005, PAT006, PAT007, PAT101, PAT102, PAT103 |
 | security | Security | Hardcoded secrets, insecure deserialization and SQL built by concatenation, as heuristics. | SEC001, SEC002, SEC003 |
+| concurrency | Concurrency | Blocking calls in async code, unobserved background tasks, sequential awaits or locks across await, shared mutable state in concurrent modules, unmanaged reactive subscriptions and cancellation propagation. | CON001, CON002, CON003, CON004, CON005, CON006 |

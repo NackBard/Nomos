@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1.2.0",
+  "analyzer": { "name": "hand-computed", "version": "0.0.0", "language": "go" },
+  "files": [ { "path": "worker.go", "lines": 20, "loc": 16 } ],
+  "modules": [
+    {
+      "id": "conc",
+      "name": "conc",
+      "files": ["worker.go"],
+      "loc": 16,
+      "metrics": {},
+      "paradigmEvidence": [
+        { "paradigm": "concurrency", "kind": "conc.threads", "count": 2, "description": "goroutines or concurrent tasks", "examples": ["conc.Coordinated", "conc.FireAndForget"] },
+        { "paradigm": "concurrency", "kind": "conc.channels", "count": 1, "description": "channels or message queues", "examples": ["conc.Coordinated"] }
+      ]
+    }
+  ],
+  "types": [],
+  "functions": [
+    { "id": "conc.FireAndForget", "name": "FireAndForget", "module": "conc", "kind": "function", "visibility": "public", "location": { "file": "worker.go", "startLine": 7 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 0, "lines": 5 } },
+    { "id": "conc.Coordinated", "name": "Coordinated", "module": "conc", "kind": "function", "visibility": "public", "location": { "file": "worker.go", "startLine": 13 }, "metrics": { "cyclomatic": 3, "maxNesting": 1, "parameterCount": 2, "lines": 8 } }
+  ],
+  "dependencies": [],
+  "cycles": [],
+  "skippedRules": [
+    { "ruleId": "CON001", "reason": "not-supported", "message": "m" },
+    { "ruleId": "CON003", "reason": "not-supported", "message": "m" },
+    { "ruleId": "CON005", "reason": "not-supported", "message": "m" }
+  ],
+  "diagnostics": []
+}

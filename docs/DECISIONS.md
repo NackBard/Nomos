@@ -78,6 +78,7 @@
 - [D-072](decisions/D-072.md) Встраивание Nomos Score в основное расширение (пересмотр D-065)
 - [D-073](decisions/D-073.md) Встраивание AI-агентов и MCP-сервера в ядро, удаление `@anthropic-ai/sdk` и бандлинг (`esbuild`) (пересмотр D-063)
 - [D-074](decisions/D-074.md) Автономный CLI (`nomos-ci`) и GitHub Action для PR (этап 28)
+- [D-075](decisions/D-075.md) Анализ конкурентности, парадигма `concurrency` и правила `CON001–CON006` (этапы 30–31)
 
 ## Отложено
 

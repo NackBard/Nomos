@@ -341,6 +341,8 @@ function moduleNode(m: Module, language: string, cycle: boolean): GraphNode {
 export interface Folding {
   /** Folders the person opened; opening a folder opens the folders above it. */
   opened: readonly string[];
+  /** Folders the person explicitly folded back; prevents automatic opening up to `limit`. */
+  closed?: readonly string[];
   /** The compact graph opens folders while it shows at most this many nodes: a sensitivity of the view, not a verdict. */
   limit?: number;
 }
@@ -392,10 +394,12 @@ function foldModules(modules: { id: string; folder: string }[], folding: Folding
     }
   };
   const open = new Set<string>();
+  const closedSet = new Set(folding.closed ?? []);
   const openWith = (set: Set<string>, folder: string) => {
     for (const p of prefixes(folder)) set.add(p);
   };
-  for (const folder of folding.opened) openWith(open, folder);
+  for (const folder of folding.opened) if (!closedSet.has(folder)) openWith(open, folder);
+  for (const folder of closedSet) open.delete(folder);
   const unitsWith = (opened: Set<string>) => {
     const units = new Map<string, string>();
     for (const m of modules) {
@@ -412,11 +416,13 @@ function foldModules(modules: { id: string; folder: string }[], folding: Folding
     const folded = [...new Set([...units].filter(([id, unit]) => id !== unit).map(([, unit]) => unit))];
     folded.sort((a, b) => depth(a) - depth(b) || compare(a, b));
     for (const unit of folded) {
+      const folderPath = unit.slice(0, -1);
+      if (closedSet.has(folderPath) || prefixes(folderPath).some((p) => closedSet.has(p))) continue;
       const trial = new Set(open);
-      openWith(trial, unit.slice(0, -1));
+      openWith(trial, folderPath);
       const next = unitsWith(trial);
       if (size(next) > limit) continue;
-      openWith(open, unit.slice(0, -1));
+      openWith(open, folderPath);
       units = next;
       grown = true;
       break;
@@ -446,11 +452,18 @@ export function buildGraph(runs: AnalysisRun[], folding?: Folding, translate: Tr
       links.push({ from, to, kind: dependency.kind, count: dependency.count, cycle: cycles.some((c) => c.has(from) && c.has(to)) });
     }
   }
+  const folderCounts = new Map<string, number>();
+  for (const m of modules) {
+    for (const p of prefixes(m.folder)) folderCounts.set(p, (folderCounts.get(p) ?? 0) + 1);
+  }
   const units = folding ? foldModules(modules, folding) : new Map(modules.map((m) => [m.id, m.id]));
   const nodes = new Map<string, GraphNode>();
-  for (const { id, node } of modules) {
+  for (const { id, folder: modFolder, node } of modules) {
     const unit = units.get(id)!;
     if (unit === id) {
+      // Remember the deepest foldable parent folder so the user can selectively fold it back in compact view.
+      const foldable = prefixes(modFolder).reverse().find((p) => (folderCounts.get(p) ?? 0) >= 2);
+      if (foldable) node.folder = foldable;
       nodes.set(id, node);
       continue;
     }

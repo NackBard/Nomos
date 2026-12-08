@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "1.2.0",
+  "analyzer": { "name": "hand-computed", "version": "0.0.0", "language": "csharp" },
+  "files": [ { "path": "Worker.cs", "lines": 33, "loc": 26 } ],
+  "modules": [
+    {
+      "id": "Conc.Code",
+      "name": "Conc.Code",
+      "files": ["Worker.cs"],
+      "loc": 26,
+      "metrics": {},
+      "paradigmEvidence": [
+        { "paradigm": "concurrency", "kind": "conc.async", "count": 4, "description": "async functions or operations", "examples": ["Conc.Code.Worker.BlockingAsync", "Conc.Code.Worker.FireAndForget", "Conc.Code.Worker.SafeAsync", "Conc.Code.Worker.SequentialLoopAsync"] }
+      ]
+    }
+  ],
+  "types": [
+    { "id": "Conc.Code.Worker", "name": "Worker", "module": "Conc.Code", "kind": "class", "isAbstract": false, "location": { "file": "Worker.cs", "startLine": 6 }, "metrics": { "lines": 28, "memberCount": 5, "methodCount": 4 } }
+  ],
+  "functions": [
+    { "id": "Conc.Code.Worker.BlockingAsync", "name": "BlockingAsync", "module": "Conc.Code", "type": "Conc.Code.Worker", "kind": "method", "visibility": "public", "location": { "file": "Worker.cs", "startLine": 10 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 1, "lines": 5 } },
+    { "id": "Conc.Code.Worker.FireAndForget", "name": "FireAndForget", "module": "Conc.Code", "type": "Conc.Code.Worker", "kind": "method", "visibility": "public", "location": { "file": "Worker.cs", "startLine": 16 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 0, "lines": 4 } },
+    { "id": "Conc.Code.Worker.SequentialLoopAsync", "name": "SequentialLoopAsync", "module": "Conc.Code", "type": "Conc.Code.Worker", "kind": "method", "visibility": "public", "location": { "file": "Worker.cs", "startLine": 21 }, "metrics": { "cyclomatic": 2, "maxNesting": 1, "parameterCount": 2, "lines": 7 } },
+    { "id": "Conc.Code.Worker.SafeAsync", "name": "SafeAsync", "module": "Conc.Code", "type": "Conc.Code.Worker", "kind": "method", "visibility": "public", "location": { "file": "Worker.cs", "startLine": 29 }, "metrics": { "cyclomatic": 1, "maxNesting": 0, "parameterCount": 1, "lines": 4 } }
+  ],
+  "dependencies": [],
+  "cycles": [],
+  "skippedRules": [],
+  "diagnostics": []
+}
