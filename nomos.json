@@ -163,6 +163,7 @@
     "maintainability",
     "performance",
     "patterns",
-    "security"
+    "security",
+    "concurrency"
   ]
 }
