@@ -2,8 +2,8 @@ import type { AnalysisRun } from "./model";
 import { buildGraph, moduleFolder } from "./views";
 import type { Graph, GraphEdge, GraphNode } from "./views";
 
-export type GraphViewMode = "auto" | "graph" | "dsm";
-export type ResolvedGraphView = "graph" | "dsm";
+export type GraphViewMode = "auto" | "graph" | "dsm" | "architecture";
+export type ResolvedGraphView = "graph" | "dsm" | "architecture";
 export type EgoMode = "all" | "1" | "2" | "blast";
 
 export const DefaultDsmThreshold = 40;
@@ -14,7 +14,7 @@ function compare(a: string, b: string): number {
 
 /** Normalizes `nomos.graph.viewMode` from VS Code settings. */
 export function resolveGraphViewMode(raw: unknown): GraphViewMode {
-  if (raw === "graph" || raw === "dsm") return raw;
+  if (raw === "graph" || raw === "dsm" || raw === "architecture") return raw;
   return "auto";
 }
 
@@ -42,6 +42,7 @@ export function resolveGraphView(
   large: boolean,
   sessionChoice?: ResolvedGraphView,
 ): { view: ResolvedGraphView; shouldPrompt: boolean } {
+  if (mode === "architecture") return { view: "architecture", shouldPrompt: false };
   if (mode === "dsm") return { view: "dsm", shouldPrompt: false };
   if (mode === "graph") return { view: "graph", shouldPrompt: false };
   if (!large) return { view: "graph", shouldPrompt: false };

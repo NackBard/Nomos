@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import * as vscode from "vscode";
+import { analyzeArchitecture, resolveArchitecturePattern, resolveLayerRules } from "../core/architecture";
+import type { ArchitectureReport } from "../core/architecture";
 import { inspectCommand } from "../core/bundle";
 import type { AnalysisRun } from "../core/model";
 import {
@@ -24,7 +26,7 @@ import { graphPage } from "./graphPage";
 import { graphStrings } from "./graphStrings";
 import { interfaceTranslator } from "./translate";
 import type { GraphNodeInput } from "../core/aiContext";
-import { askAiAboutGraphNode, copyGraphNodeAiContext } from "./aiBridge";
+import { askAiAboutArchitecture, askAiAboutGraphNode, copyArchitectureAiContext, copyGraphNodeAiContext } from "./aiBridge";
 
 let panel: vscode.WebviewPanel | undefined;
 let level: GraphLevel = "module";
@@ -51,6 +53,8 @@ let focusedFile: string | undefined;
 /** Session answer to the large-project DSM prompt in `auto` mode (Stage 29). */
 let sessionViewChoice: ResolvedGraphView | undefined;
 let promptInFlight = false;
+/** Last computed architecture report so AI actions in the Architecture View use the exact same snapshot. */
+let lastArchReport: ArchitectureReport | undefined;
 
 function page(webview: vscode.Webview, script: vscode.Uri): string {
   const t = interfaceTranslator();
@@ -133,6 +137,26 @@ async function send(): Promise<void> {
       void panel.webview.postMessage({
         type: "dsm",
         dsm,
+        reveal,
+        revealFile,
+        inspect: inspector() !== undefined,
+        strings: graphStrings(t),
+      });
+      return;
+    }
+    if (view === "architecture") {
+      panel.title = t("Nomos: Architecture View");
+      const config = vscode.workspace.getConfiguration("nomos");
+      const pattern = resolveArchitecturePattern(config.get("architecture.pattern", "auto"));
+      const layerRules = resolveLayerRules(config.get("architecture.layerRules", {}));
+      const report = analyzeArchitecture(runs, pattern, layerRules);
+      lastArchReport = report;
+      const reveal = pendingReveal?.module;
+      const revealFile = pendingReveal?.file;
+      pendingReveal = undefined;
+      void panel.webview.postMessage({
+        type: "architecture",
+        report,
         reveal,
         revealFile,
         inspect: inspector() !== undefined,
@@ -275,6 +299,8 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
     node?: GraphNodeInput;
     egoMode?: EgoMode;
     egoCenter?: string;
+    pattern?: string;
+    violationId?: string;
   }) => {
     if (message.type === "inspect" && message.id) {
       const command = inspector();
@@ -342,6 +368,22 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
       egoCenter = undefined;
       egoMode = "all";
       void send();
+    } else if (message.type === "archPattern" && typeof message.pattern === "string") {
+      const nextPattern = resolveArchitecturePattern(message.pattern);
+      const cfg = vscode.workspace.getConfiguration("nomos");
+      const seen = cfg.inspect("architecture.pattern");
+      const target = seen?.workspaceFolderValue !== undefined
+        ? vscode.ConfigurationTarget.WorkspaceFolder
+        : seen?.workspaceValue !== undefined
+          ? vscode.ConfigurationTarget.Workspace
+          : vscode.ConfigurationTarget.Global;
+      await cfg.update("architecture.pattern", nextPattern, target);
+      void send();
+    } else if ((message.type === "archCopyAi" || message.type === "archAskAi") && lastArchReport) {
+      const violation = message.violationId ? lastArchReport.violations.find((v) => v.id === message.violationId) : undefined;
+      const t = interfaceTranslator();
+      if (message.type === "archCopyAi") await copyArchitectureAiContext(runs(), lastArchReport, violation, t);
+      else await askAiAboutArchitecture(runs(), lastArchReport, violation, t);
     } else if (message.type === "open" && message.file) {
       const run = runs().find((r) => r.language === message.language);
       if (!run) return;

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { resolveArchitecturePattern } from "../core/architecture";
 import { resolveGraphViewMode } from "../core/graphOps";
 import { resolveCodeLensMode } from "../core/views";
 import { interfaceTranslator } from "./translate";
@@ -36,6 +37,16 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
     auto: { label: t("Auto (ask on large projects)"), detail: t("Shows the graph; offers the DSM matrix when the project exceeds the threshold.") },
     graph: { label: t("Dependency graph"), detail: t("Always draw the directed layered graph.") },
     dsm: { label: t("DSM matrix"), detail: t("Always show the Dependency Structure Matrix.") },
+    architecture: { label: t("Architecture view"), detail: t("Show modules grouped by architectural pattern layers and highlight direction violations.") },
+  };
+  const archPatterns: Record<string, { label: string; detail: string }> = {
+    auto: { label: t("Auto-detect"), detail: t("Detect the closest structural pattern from module names and topology.") },
+    layered: { label: t("Layered (N-tier)"), detail: t("Presentation → Application → Domain → Infrastructure → Shared") },
+    onion: { label: t("Onion / Clean"), detail: t("Adapters/UI → Application → Domain + Shared") },
+    hexagonal: { label: t("Hexagonal (Ports & Adapters)"), detail: t("Driving → Ports / Core ← Driven + Shared") },
+    mvc: { label: t("MVC / MVVM"), detail: t("View ↔ Controller/ViewModel → Model + Shared") },
+    microkernel: { label: t("Microkernel (Core + Plugins)"), detail: t("Central Kernel with independent Plugins around it") },
+    pipeline: { label: t("Pipes & Filters (Pipeline)"), detail: t("Unidirectional processing stages Stage 1 → Stage 2 → …") },
   };
   const on = t("on"), off = t("off");
   for (;;) {
@@ -44,10 +55,12 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
     const look = settings.get<string>("diagnostics", "hint");
     const onSave = settings.get<boolean>("analyzeOnSave", false);
     const graphView = resolveGraphViewMode(settings.get("graph.viewMode", "auto"));
+    const archPattern = resolveArchitecturePattern(settings.get("architecture.pattern", "auto"));
     const items: (vscode.QuickPickItem & { id: string })[] = [
       { id: "codeLens", label: `$(symbol-numeric) ${t("Metrics above the code")}`, description: (lensModes[lens] ?? lensModes.notable).label, detail: t("CodeLens above functions and types.") },
       { id: "diagnostics", label: `$(eye) ${t("Findings in the editor")}`, description: (looks[look] ?? looks.hint).label, detail: t("The Findings view lists them in every case.") },
-      { id: "graphView", label: `$(type-hierarchy) ${t("Dependency graph view")}`, description: (graphViews[graphView] ?? graphViews.auto).label, detail: t("Switch between the graph and the DSM matrix.") },
+      { id: "graphView", label: `$(type-hierarchy) ${t("Dependency graph view")}`, description: (graphViews[graphView] ?? graphViews.auto).label, detail: t("Switch between the graph, DSM matrix and Architecture view.") },
+      { id: "archPattern", label: `$(layers) ${t("Architecture pattern")}`, description: (archPatterns[archPattern] ?? archPatterns.auto).label, detail: t("Pattern lens for Architecture view, Problems (ARCH001) and Score.") },
       { id: "analyzeOnSave", label: `$(save) ${t("Analyze after saving")}`, description: onSave ? on : off, detail: t("Runs the analysis again after a file is saved.") },
       { id: "practices", label: `$(checklist) ${t("Practices…")}`, detail: t("Which rules run; metrics are shown either way.") },
       { id: "all", label: `$(settings-gear) ${t("All Nomos settings…")}` },
@@ -64,6 +77,11 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
         Object.entries(graphViews).map(([id, v]) => ({ id, label: v.label, detail: v.detail, description: id === graphView ? t("current") : undefined })),
         { title: t("Dependency graph view") });
       if (choice && choice.id !== graphView) await update("graph.viewMode", choice.id);
+    } else if (picked.id === "archPattern") {
+      const choice = await vscode.window.showQuickPick(
+        Object.entries(archPatterns).map(([id, p]) => ({ id, label: p.label, detail: p.detail, description: id === archPattern ? t("current") : undefined })),
+        { title: t("Architecture pattern") });
+      if (choice && choice.id !== archPattern) await update("architecture.pattern", choice.id);
     } else if (picked.id === "analyzeOnSave") await update("analyzeOnSave", !onSave);
     else if (picked.id === "diagnostics") {
       const choice = await vscode.window.showQuickPick(

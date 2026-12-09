@@ -410,6 +410,60 @@
     }
   }
 
+  function architectureCard(parent, arch) {
+    if (!arch || !S.arch) return;
+    const patternName = S.arch.patterns?.[arch.pattern] ?? arch.pattern;
+    const modeLabel = arch.mode === "auto" ? S.arch.auto : S.arch.manual;
+    const confLabel = S.arch.confidence?.[arch.confidence] ?? arch.confidence;
+    const roleLabel = (r) => {
+      if (S.arch.roles?.[r]) return S.arch.roles[r];
+      const m = /^stage-(\d+)$/.exec(r);
+      return m && S.arch.stage ? fill(S.arch.stage, m[1]) : r;
+    };
+    const c = card(parent, `${S.cards.architecture}: ${patternName}`, S.cards.architectureAbout, true);
+    const metaRow = el("div", { class: "problem-head" }, c);
+    const summaryText = fill(S.arch.summary, confLabel, modeLabel, arch.fitScore, arch.coverage, arch.compliance);
+    el("span", { class: "detail" }, metaRow, arch.role ? `${fill(S.arch.role, roleLabel(arch.role))} · ${summaryText}` : summaryText);
+    const actions = el("span", { class: "problem-actions" }, metaRow);
+    if (S.copyAi) {
+      const btn = el("button", { class: "pill-btn", type: "button", title: S.copyAiTip }, actions, S.copyAi);
+      btn.addEventListener("click", () => vscode.postMessage({ type: "archCopyAi" }));
+    }
+    if (S.askAi) {
+      const btn = el("button", { class: "pill-btn", type: "button", title: S.askAiTip }, actions, S.askAi);
+      btn.addEventListener("click", () => vscode.postMessage({ type: "archAskAi" }));
+    }
+    if (!arch.violations?.length) {
+      el("div", { class: "empty" }, c, S.cards.noArchViolations);
+      return;
+    }
+    const ul = el("ul", { class: "problem-locs" }, c);
+    for (const v of arch.violations) {
+      const li = el("li", { class: v.file ? "problem-loc clickable" : "problem-loc" }, ul);
+      const kindLabel = S.arch.kinds?.[v.kind] ?? v.kind;
+      const route = el("span", { class: "loc-label" }, li, `${v.fromName} → ${v.toName}`);
+      if (v.file) {
+        route.title = `${v.file}:${v.line}\n${S.tips.openCode}`;
+        route.addEventListener("click", () => openCode(v.file, v.line));
+      }
+      el("span", { class: "loc-meta" }, li, `${kindLabel} (${roleLabel(v.fromRole)} → ${roleLabel(v.toRole)}, ${v.count})`);
+      if (v.file) {
+        const f = el("span", { class: "loc-file" }, li, shortPath(v.file, v.line));
+        f.addEventListener("click", () => openCode(v.file, v.line));
+      }
+      const g = el("button", { class: "pill-btn", type: "button", title: S.tips.revealInGraph }, li, S.onGraph);
+      g.addEventListener("click", (ev) => { ev.stopPropagation(); revealInGraph(v.from); });
+      if (S.copyAi) {
+        const cb = el("button", { class: "pill-btn", type: "button", title: S.copyAiTip }, li, S.copyAi);
+        cb.addEventListener("click", (ev) => { ev.stopPropagation(); vscode.postMessage({ type: "archCopyAi", violationId: v.id }); });
+      }
+      if (S.askAi) {
+        const ab = el("button", { class: "pill-btn", type: "button", title: S.askAiTip }, li, S.askAi);
+        ab.addEventListener("click", (ev) => { ev.stopPropagation(); vscode.postMessage({ type: "archAskAi", violationId: v.id }); });
+      }
+    }
+  }
+
   /** A table whose rows come from `rows`; a header click sorts by its column, a row click calls `onRow`. */
   function table(parent, columns, rows, onRow, options) {
     const wrap = el("div", { class: "scroll" }, parent);
@@ -567,6 +621,7 @@
         histogramChart(grid, data);
       } else {
         problems(grid, data.problems, true);
+        architectureCard(grid, data.architecture);
         hubList(grid, data, true);
         moduleTable(grid, data.modules);
       }
@@ -585,6 +640,7 @@
     }
     const grid = el("div", { class: "grid" }, app);
     problems(grid, data.problems, false);
+    architectureCard(grid, data.architecture);
     martin(grid, data.modules, m.id);
 
     const links = card(grid, S.cards.links);

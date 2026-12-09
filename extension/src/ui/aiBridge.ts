@@ -5,10 +5,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as vscode from "vscode";
+import type { ArchitectureReport, ArchitectureViolation } from "../core/architecture";
 import type { AnalysisRun, Finding } from "../core/model";
 import type { Translate } from "../core/l10n";
 import type { CodeSnippet, GraphNodeInput, ScoreProblemInput } from "../core/aiContext";
-import { buildFindingContext, buildGraphNodeContext, buildScoreProblemContext, extractSnippet } from "../core/aiContext";
+import { buildArchitectureContext, buildFindingContext, buildGraphNodeContext, buildScoreProblemContext, extractSnippet } from "../core/aiContext";
 
 function readSnippet(root: string, file: string | undefined, startLine?: number, endLine?: number): CodeSnippet | undefined {
   if (!file || !startLine) return undefined;
@@ -78,5 +79,32 @@ export async function copyGraphNodeAiContext(run: AnalysisRun, node: GraphNodeIn
 export async function askAiAboutGraphNode(run: AnalysisRun, node: GraphNodeInput, t: Translate): Promise<void> {
   const md = buildGraphNodeContext(run, node, t.locale);
   const prompt = t("Analyze dependencies and coupling of {0} and suggest how to simplify them or break cycles.", node.id);
+  await openAiChat("nomos-arch", prompt, md, t);
+}
+
+export async function copyArchitectureAiContext(
+  runs: readonly AnalysisRun[],
+  report: ArchitectureReport,
+  violation: ArchitectureViolation | undefined,
+  t: Translate,
+): Promise<void> {
+  const run = violation ? runs.find((r) => r.language === violation.language) ?? runs[0] : runs[0];
+  const snippet = violation && run ? readSnippet(run.root, violation.file, violation.line) : undefined;
+  const md = buildArchitectureContext(report, violation, snippet, t.locale);
+  await copyMarkdownToClipboard(md, t);
+}
+
+export async function askAiAboutArchitecture(
+  runs: readonly AnalysisRun[],
+  report: ArchitectureReport,
+  violation: ArchitectureViolation | undefined,
+  t: Translate,
+): Promise<void> {
+  const run = violation ? runs.find((r) => r.language === violation.language) ?? runs[0] : runs[0];
+  const snippet = violation && run ? readSnippet(run.root, violation.file, violation.line) : undefined;
+  const md = buildArchitectureContext(report, violation, snippet, t.locale);
+  const prompt = violation
+    ? t("Explain architecture deviation ({0}) from {1} ({2}) to {3} ({4}) in pattern {5} and suggest a minimal refactoring.", violation.kind, violation.fromName, violation.fromRole, violation.toName, violation.toRole, report.pattern)
+    : t("Review the {0} architecture ({1}% fit, {2} deviations) and suggest a plan to fix the key layering issues.", report.pattern, report.fitScore, report.violations.length);
   await openAiChat("nomos-arch", prompt, md, t);
 }

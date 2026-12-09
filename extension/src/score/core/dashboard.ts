@@ -24,6 +24,31 @@ export interface ScoreDelta {
   scalability?: number | null;
 }
 
+export interface ScoreArchViolation {
+  id: string;
+  kind: string;
+  from: string;
+  to: string;
+  fromName: string;
+  toName: string;
+  fromRole: string;
+  toRole: string;
+  count: number;
+  file?: string;
+  line: number;
+}
+
+export interface ScoreArchitectureSummary {
+  pattern: string;
+  mode: "auto" | "manual";
+  fitScore: number;
+  coverage: number;
+  compliance: number;
+  confidence: "high" | "medium" | "low";
+  role?: string;
+  violations: ScoreArchViolation[];
+}
+
 export interface SystemView {
   view: "system";
   language: string;
@@ -44,6 +69,7 @@ export interface SystemView {
   problems: Problem[];
   hubs: Hub[];
   cycles: { modules: number; types: number; largest: number };
+  architecture?: ScoreArchitectureSummary;
 }
 
 export interface UnitRow {
@@ -68,6 +94,7 @@ export interface ModuleView {
   incoming: Link[];
   outgoing: Link[];
   selected?: string;
+  architecture?: ScoreArchitectureSummary;
 }
 
 const MaxPoints = 3000;

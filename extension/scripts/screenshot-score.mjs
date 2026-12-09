@@ -14,6 +14,7 @@ const { scorePage } = require(path.join(extension, "out", "score", "ui", "page.j
 const { scoreStrings } = require(path.join(extension, "out", "score", "ui", "strings.js"));
 const { analyse } = require(path.join(extension, "out", "score", "core", "score.js"));
 const { systemView, moduleView } = require(path.join(extension, "out", "score", "core", "dashboard.js"));
+const { analyzeArchitecture, resolveArchitecturePattern } = require(path.join(extension, "out", "core", "architecture.js"));
 const { readFindings } = require(path.join(extension, "out", "core", "sarif.js"));
 const { localeOf, readBundle } = require(path.join(extension, "out", "core", "l10n.js"));
 const { translator } = require(path.join(extension, "out", "score", "core", "l10n.js"));
@@ -37,6 +38,24 @@ const analysis = analyse({ language: facts.analyzer.language, root: ".", facts, 
 const moduleId = option("module");
 const data = moduleId ? moduleView(analysis, moduleId) : systemView(analysis);
 if (!data) throw new Error(`module ${moduleId} is not in ${factsFile}`);
+const archReport = analyzeArchitecture([{ language: facts.analyzer.language, root: ".", facts, findings, partial: false }], resolveArchitecturePattern(option("pattern") ?? "auto"));
+if (archReport.totalModules > 0) {
+  const modRole = moduleId ? archReport.modules.find((m) => m.id === moduleId)?.role : undefined;
+  const relViolations = moduleId ? archReport.violations.filter((v) => v.from === moduleId || v.to === moduleId) : archReport.violations;
+  data.architecture = {
+    pattern: archReport.pattern,
+    mode: archReport.mode,
+    fitScore: archReport.fitScore,
+    coverage: archReport.coverage,
+    compliance: archReport.compliance,
+    confidence: archReport.confidence,
+    role: modRole,
+    violations: relViolations.slice(0, 15).map((v) => ({
+      id: v.id, kind: v.kind, from: v.from, to: v.to, fromName: v.fromName, toName: v.toName,
+      fromRole: v.fromRole, toRole: v.toRole, count: v.count, file: v.file, line: v.line,
+    })),
+  };
+}
 
 const locale = localeOf(option("locale") ?? "en");
 const t = translator(readBundle(path.join(extension, "l10n", `bundle.l10n.${locale}.json`)), locale);

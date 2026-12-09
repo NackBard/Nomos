@@ -2,6 +2,7 @@
  * Compact structured Markdown context builders for external AI agents and VS Code Chat (Stage 26).
  * Pure data transformations over Nomos facts, findings, and Score problems — no VS Code API dependency.
  */
+import type { ArchitectureReport, ArchitectureViolation } from "./architecture";
 import type { AnalysisRun, Finding } from "./model";
 import type { Locale } from "./l10n";
 
@@ -225,5 +226,63 @@ export function buildGraphNodeContext(
   lines.push(locale === "ru"
     ? "Проанализируй связность и зависимости этого узла; предложи, как уменьшить зацепление или разорвать цикл, если он есть."
     : "Analyze the coupling and dependencies of this node and suggest how to reduce coupling or break cycles if present.");
+  return lines.join("\n");
+}
+
+export function buildArchitectureContext(
+  report: ArchitectureReport,
+  violation?: ArchitectureViolation,
+  snippet?: CodeSnippet,
+  locale: Locale = "en",
+): string {
+  const lines: string[] = [];
+  if (violation) {
+    lines.push(`# Nomos Architecture Deviation (${violation.ruleId}): ${violation.fromName} → ${violation.toName}`);
+    lines.push("");
+    lines.push(`- **Pattern:** ${report.pattern} (${report.mode}, fit=${report.fitScore}%, compliance=${report.compliance}%)`);
+    lines.push(`- **Deviation kind:** \`${violation.kind}\` (${violation.fromRole} → ${violation.toRole})`);
+    lines.push(`- **Modules:** \`${violation.from}\` → \`${violation.to}\` (${violation.count} links)`);
+    if (violation.file) lines.push(`- **Location:** \`${violation.file}:${violation.line}\``);
+    lines.push(`- **Confidence:** ${violation.confidence}`);
+    if (snippet) {
+      lines.push("");
+      lines.push(`## Code (${snippet.file}:${snippet.startLine}-${snippet.endLine})`);
+      lines.push("```");
+      lines.push(snippet.code);
+      lines.push("```");
+    }
+    lines.push("");
+    lines.push(locale === "ru"
+      ? "Объясни, почему эта зависимость нарушает выбранный архитектурный паттерн, и предложи минимальный рефакторинг (например, инверсию зависимости через интерфейс/порт или перенос ответственности)."
+      : "Explain why this dependency deviates from the architectural pattern and propose a minimal refactoring (e.g., dependency inversion via a port/interface or moving responsibility).");
+    return lines.join("\n");
+  }
+
+  lines.push(`# Nomos Architecture Overview: ${report.pattern}`);
+  lines.push("");
+  lines.push(`- **Mode:** ${report.mode} (confidence: ${report.confidence})`);
+  lines.push(`- **Fit score:** ${report.fitScore}% | **Coverage:** ${report.coverage}% (${report.classifiedModules}/${report.totalModules} modules) | **Compliance:** ${report.compliance}%`);
+  const activeZones = report.zones.filter((z) => z.modules.length > 0);
+  if (activeZones.length) {
+    lines.push("");
+    lines.push("**Layers / Zones:**");
+    for (const z of activeZones) {
+      const sample = z.modules.slice(0, 6).map((m) => `\`${m.name}\``).join(", ");
+      const rest = z.modules.length > 6 ? ` (+${z.modules.length - 6})` : "";
+      lines.push(`- **${z.id}** (${z.modules.length}): ${sample}${rest}`);
+    }
+  }
+  if (report.violations.length) {
+    lines.push("");
+    lines.push(`**Pattern deviations (${report.violations.length}):**`);
+    for (const v of report.violations.slice(0, 12)) {
+      const loc = v.file ? ` (\`${v.file}:${v.line}\`)` : "";
+      lines.push(`- \`${v.kind}\`: \`${v.fromName}\` (${v.fromRole}) → \`${v.toName}\` (${v.toRole}), ${v.count} links${loc}`);
+    }
+  }
+  lines.push("");
+  lines.push(locale === "ru"
+    ? "Оцени текущее расслоение архитектуры и предложи пошаговый план устранения наиболее критичных отклонений."
+    : "Review the current architectural layering and propose a step-by-step plan to resolve the most impactful deviations.");
   return lines.join("\n");
 }

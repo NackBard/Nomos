@@ -372,12 +372,14 @@
           "enum": [
             "auto",
             "graph",
-            "dsm"
+            "dsm",
+            "architecture"
           ],
           "enumDescriptions": [
             "%config.graph.viewMode.auto%",
             "%config.graph.viewMode.graph%",
-            "%config.graph.viewMode.dsm%"
+            "%config.graph.viewMode.dsm%",
+            "%config.graph.viewMode.architecture%"
           ],
           "default": "auto",
           "description": "%config.graph.viewMode%"
@@ -387,6 +389,37 @@
           "minimum": 10,
           "default": 40,
           "description": "%config.graph.dsmThreshold%"
+        },
+        "nomos.architecture.pattern": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "layered",
+            "onion",
+            "hexagonal",
+            "mvc",
+            "microkernel",
+            "pipeline"
+          ],
+          "enumDescriptions": [
+            "%config.architecture.pattern.auto%",
+            "%config.architecture.pattern.layered%",
+            "%config.architecture.pattern.onion%",
+            "%config.architecture.pattern.hexagonal%",
+            "%config.architecture.pattern.mvc%",
+            "%config.architecture.pattern.microkernel%",
+            "%config.architecture.pattern.pipeline%"
+          ],
+          "default": "auto",
+          "description": "%config.architecture.pattern%"
+        },
+        "nomos.architecture.layerRules": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "%config.architecture.layerRules%"
         },
         "nomos.ai.review.scope": {
           "type": "string",

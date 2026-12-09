@@ -236,6 +236,8 @@ test("resolveGraphView and isLargeGraph handle auto/graph/dsm modes and threshol
   // Explicit settings never prompt.
   assert.deepEqual(resolveGraphView("dsm", false), { view: "dsm", shouldPrompt: false });
   assert.deepEqual(resolveGraphView("graph", true), { view: "graph", shouldPrompt: false });
+  assert.deepEqual(resolveGraphView("architecture", true), { view: "architecture", shouldPrompt: false });
+  assert.equal(resolveGraphViewMode("architecture"), "architecture");
 });
 
 test("buildGraph supports selective folder collapsing via Folding.closed", () => {

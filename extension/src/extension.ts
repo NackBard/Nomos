@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as vscode from "vscode";
 import { createHash } from "node:crypto";
+import { analyzeArchitecture, resolveArchitecturePattern, resolveLayerRules, shouldReportInProblems } from "./core/architecture";
 import { BundleFolderName, PacksFileName, collectRegistry, detectWorkspacePacks, findRuntime, implicitWorkspace, inspectCommand, launchConfig, missingPacks, readPacks, readRegistry, selectBundled, writeWorkspaceFile } from "./core/bundle";
 import type { DetectedPack, Registry, RuntimeHost, RuntimeRequirement } from "./core/bundle";
 import { diffRuns, formatDelta, loadSnapshotData, saveSnapshot, snapshotPath } from "./core/cache";
@@ -365,7 +366,10 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
   /** Findings in the editor; the setting only changes how they look, so a change needs no new analysis. */
   function showDiagnostics(): void {
     diagnostics.clear();
-    const includeInfo = vscode.workspace.getConfiguration("nomos").get<boolean>("diagnostics.includeInfo", false);
+    const config = vscode.workspace.getConfiguration("nomos");
+    const look = config.get<string>("diagnostics", "hint");
+    if (look === "off") return;
+    const includeInfo = config.get<boolean>("diagnostics.includeInfo", false);
     const byFile = new Map<string, vscode.Diagnostic[]>();
     for (const run of runs) {
       for (const finding of run.findings) {
@@ -376,6 +380,41 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
         const list = byFile.get(uri.toString()) ?? [];
         list.push(toDiagnostic({ ...finding, file: uri.fsPath }, severity, t));
         byFile.set(uri.toString(), list);
+      }
+    }
+    // Architecture pattern deviations (ARCH001, D-076): only in manual mode or auto with high confidence.
+    if (runs.length) {
+      const pattern = resolveArchitecturePattern(config.get("architecture.pattern", "auto"));
+      const layerRules = resolveLayerRules(config.get("architecture.layerRules", {}));
+      const archReport = analyzeArchitecture(runs, pattern, layerRules);
+      if (shouldReportInProblems(archReport)) {
+        const archSeverity = look === "level" ? vscode.DiagnosticSeverity.Warning
+          : look === "information" ? vscode.DiagnosticSeverity.Information
+            : vscode.DiagnosticSeverity.Hint;
+        for (const v of archReport.violations) {
+          if (!v.file) continue;
+          const run = runs.find((r) => r.language === v.language) ?? runs[0];
+          if (!run) continue;
+          const uri = vscode.Uri.file(path.join(run.root, v.file));
+          const line = Math.max(0, v.line - 1);
+          const range = new vscode.Range(line, 0, line, 0);
+          const message = t(
+            "Architecture ({0}): {1} from {2} ({3}) to {4} ({5}) (heuristic, {6} confidence)",
+            archReport.pattern,
+            v.kind,
+            v.fromName,
+            v.fromRole,
+            v.toName,
+            v.toRole,
+            confidenceText(v.confidence, t),
+          );
+          const diag = new vscode.Diagnostic(range, message, archSeverity);
+          diag.source = "nomos";
+          diag.code = v.ruleId;
+          const list = byFile.get(uri.toString()) ?? [];
+          list.push(diag);
+          byFile.set(uri.toString(), list);
+        }
       }
     }
     for (const [uri, list] of byFile) diagnostics.set(vscode.Uri.parse(uri), list);
@@ -821,6 +860,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       if (event.affectsConfiguration("nomos.codeLens")) lenses.refresh();
       if (event.affectsConfiguration("nomos.graph.direction") || event.affectsConfiguration("nomos.graph.viewMode") || event.affectsConfiguration("nomos.graph.dsmThreshold")) {
         refreshGraph(event.affectsConfiguration("nomos.graph.viewMode") || event.affectsConfiguration("nomos.graph.dsmThreshold"));
+      }
+      if (event.affectsConfiguration("nomos.architecture.pattern") || event.affectsConfiguration("nomos.architecture.layerRules")) {
+        showDiagnostics();
+        refreshGraph();
+        scorePanel.refresh();
       }
     }),
     vscode.workspace.onDidSaveTextDocument((document) => {

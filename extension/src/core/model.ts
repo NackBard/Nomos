@@ -11,7 +11,7 @@ export interface TypeEntity extends Entity { typeParameters?: string[]; members?
 export interface FunctionEntity extends Entity { parameters?: { name: string; typeName?: string }[]; returnTypeName?: string; isStatic?: boolean }
 export interface Evidence { paradigm: string; kind: string; count: number; description?: string; examples?: string[] }
 export interface Module { id: string; name: string; files: string[]; loc: number; metrics: Metrics; paradigmEvidence: Evidence[]; activeParadigms?: string[] }
-export interface Dependency { from: string; to: string; kind: string; phase: string; external?: boolean; stdlib?: boolean; count?: number }
+export interface Dependency { from: string; to: string; kind: string; phase: string; external?: boolean; stdlib?: boolean; count?: number; location?: Place }
 export interface Cycle { level: "type" | "module"; members: string[] }
 export interface SkippedRule { ruleId: string; module?: string; reason: string; message: string }
 export interface Diagnostic { level: string; code?: string; message: string; file?: string }

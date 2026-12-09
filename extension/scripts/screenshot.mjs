@@ -18,6 +18,7 @@ const extension = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const require = createRequire(import.meta.url);
 const { graphPage } = require(path.join(extension, "out", "ui", "graphPage.js"));
 const { buildGraph, buildFocus } = require(path.join(extension, "out", "core", "views.js"));
+const { analyzeArchitecture, resolveArchitecturePattern } = require(path.join(extension, "out", "core", "architecture.js"));
 const { buildDsm, detectUtilityHubs, extractEgoGraph, filterUtilityHubs, reduceTransitiveEdges } = require(path.join(extension, "out", "core", "graphOps.js"));
 const { focusDiagram, withClasses } = require(path.join(extension, "out", "core", "uml.js"));
 const { graphStrings } = require(path.join(extension, "out", "ui", "graphStrings.js"));
@@ -50,6 +51,8 @@ const highlightFile = option("highlight-file") ?? "";
 const opened = (option("open") ?? "").split(",").filter(Boolean);
 const limit = option("limit") ? Number(option("limit")) : undefined;
 const dsmFlag = process.argv.includes("--dsm");
+const archFlag = process.argv.includes("--arch");
+const archPattern = resolveArchitecturePattern(option("pattern") ?? "auto");
 const hideTransitive = process.argv.includes("--transitive");
 const hideHubs = process.argv.includes("--hubs");
 const egoArg = option("ego") ?? "";
@@ -80,6 +83,7 @@ if (hideTransitive && !uml) {
   hiddenTransitive = reduced.hiddenCount;
 }
 const dsm = dsmFlag ? buildDsm(runs) : undefined;
+const archReport = archFlag ? analyzeArchitecture(runs, archPattern) : undefined;
 const level = module ? "type" : "module";
 
 // The VS Code theme variables the page uses, for the default dark and light themes.
@@ -91,9 +95,11 @@ const variables = `:root{--vscode-foreground:${theme.fg};--vscode-editor-backgro
 // Stands in for the extension: answers the page's first request with the graph, then clicks the legend and hovers a node.
 const hide = (option("hide") ?? "").split(",").filter(Boolean);
 const hover = option("hover") ?? "";
-const payload = dsmFlag
-  ? { type: "dsm", dsm, reveal: reveal || undefined, revealFile: revealFile || undefined, inspect: true, strings }
-  : { type: "graph", level, focus: module ? { module, peer } : undefined, graph, uml, compact, direction, reveal: reveal || undefined, revealFile: revealFile || undefined, highlightFile: highlightFile || undefined, opened: opened.length, hideTransitive, hiddenTransitive, hideHubs, hubCount, hiddenNodes, hiddenEdges, egoCenter: egoCenter || undefined, egoMode, inspect: true, strings };
+const payload = archFlag
+  ? { type: "architecture", report: archReport, reveal: reveal || undefined, revealFile: revealFile || undefined, inspect: true, strings }
+  : dsmFlag
+    ? { type: "dsm", dsm, reveal: reveal || undefined, revealFile: revealFile || undefined, inspect: true, strings }
+    : { type: "graph", level, focus: module ? { module, peer } : undefined, graph, uml, compact, direction, reveal: reveal || undefined, revealFile: revealFile || undefined, highlightFile: highlightFile || undefined, opened: opened.length, hideTransitive, hiddenTransitive, hideHubs, hubCount, hiddenNodes, hiddenEdges, egoCenter: egoCenter || undefined, egoMode, inspect: true, strings };
 const host = `
 window.acquireVsCodeApi = () => ({ postMessage(message) {
   if (message.type === "level") setTimeout(() => window.postMessage(${JSON.stringify(payload)}, "*"), 0);

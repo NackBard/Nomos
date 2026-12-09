@@ -108,7 +108,61 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   #relations b { display: block; word-break: break-word; }
   #relations .verb { color: var(--vscode-descriptionForeground); }
   #relations .hint { color: var(--vscode-descriptionForeground); }
-  #umlToggle, #compactToggle, #transitiveToggle, #hubsToggle { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  #umlToggle, #compactToggle, #transitiveToggle, #hubsToggle, #archLinksToggle { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  #archPattern { color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background)); border: 1px solid var(--vscode-dropdown-border, color-mix(in srgb, var(--vscode-foreground) 18%, transparent)); border-radius: 6px; padding: 3px 8px; font: inherit; cursor: pointer; outline: none; }
+  #archPattern:focus { border-color: var(--vscode-focusBorder); }
+  /* Architecture View (Stage 33, D-076). */
+  #arch { position: fixed; left: 0; right: 0; bottom: 0; top: 44px; display: flex; overflow: hidden; }
+  .arch-canvas { flex: 1 1 auto; overflow: auto; padding: 16px 20px 80px; box-sizing: border-box;
+    background-image: radial-gradient(color-mix(in srgb, var(--vscode-foreground) 8%, transparent) 1px, transparent 1px);
+    background-size: 20px 20px; }
+  .arch-svg { display: block; margin: 0 auto; overflow: visible; }
+  .arch-zone-bg { fill-opacity: .09; stroke-width: 1.5; stroke-opacity: .55; transition: fill-opacity .15s ease, stroke-opacity .15s ease; }
+  .arch-zone-bg.unassigned { fill-opacity: .04; stroke-dasharray: 5 4; stroke-opacity: .35; }
+  .arch-zone-title { font-size: 12px; font-weight: 700; text-anchor: start; stroke: none; pointer-events: none; }
+  .arch-zone-count { font-size: 10.5px; font-weight: 500; text-anchor: end; fill: var(--vscode-descriptionForeground); stroke: none; pointer-events: none; }
+  .arch-flow-arrow { fill: none; stroke: var(--vscode-descriptionForeground); stroke-opacity: .42; stroke-width: 1.5; stroke-dasharray: 3 3; pointer-events: none; }
+  .arch-flow-head { fill: var(--vscode-descriptionForeground); fill-opacity: .5; pointer-events: none; }
+  .arch-tile { cursor: pointer; transition: opacity .15s ease; }
+  .arch-tile rect { fill: color-mix(in srgb, var(--vscode-editor-background) 92%, var(--vscode-foreground) 8%); stroke: color-mix(in srgb, var(--vscode-foreground) 22%, transparent); stroke-width: 1.1; transition: stroke .12s ease, fill .12s ease; }
+  .arch-tile:hover rect { stroke: var(--vscode-focusBorder, #3b8eea); fill: color-mix(in srgb, var(--vscode-focusBorder, #3b8eea) 12%, var(--vscode-editor-background)); }
+  .arch-tile.selected rect { stroke: var(--vscode-focusBorder, #3b8eea); stroke-width: 2.2; fill: color-mix(in srgb, var(--vscode-focusBorder, #3b8eea) 18%, var(--vscode-editor-background)); filter: drop-shadow(0 0 7px color-mix(in srgb, var(--vscode-focusBorder, #3b8eea) 55%, transparent)); }
+  .arch-tile.has-violation rect { stroke: color-mix(in srgb, var(--vscode-errorForeground) 70%, transparent); }
+  .arch-tile.folder-chip rect { stroke-dasharray: 4 2; fill: color-mix(in srgb, var(--vscode-editor-background) 86%, var(--vscode-foreground) 14%); }
+  .arch-tile text { font-size: 11px; font-weight: 500; text-anchor: start; stroke: none; pointer-events: none; fill: var(--vscode-foreground); }
+  .arch-tile.selected text { font-weight: 700; }
+  .arch-tile rect.tile-badge-bg { fill: var(--vscode-errorForeground); stroke: none; }
+  .arch-tile .tile-badge { font-size: 9.5px; font-weight: 700; text-anchor: middle; fill: #fff; }
+  .arch-dim { opacity: .2; }
+  .arch-edge { fill: none; pointer-events: none; transition: opacity .15s ease; }
+  .arch-edge.normal { stroke: var(--vscode-descriptionForeground); stroke-opacity: .42; stroke-width: 1.25; }
+  .arch-edge.normal.near { stroke: var(--vscode-focusBorder, #3b8eea); stroke-opacity: .88; stroke-width: 1.8; }
+  .arch-edge.violation { stroke: var(--vscode-errorForeground); stroke-opacity: .85; stroke-width: 2.1; stroke-dasharray: 6 3; }
+  .arch-edge.violation.hl { stroke-opacity: 1; stroke-width: 3; stroke-dasharray: none; }
+  .arch-edge-head.normal { fill: var(--vscode-descriptionForeground); fill-opacity: .5; pointer-events: none; }
+  .arch-edge-head.normal.near { fill: var(--vscode-focusBorder, #3b8eea); fill-opacity: .95; }
+  .arch-edge-head.violation { fill: var(--vscode-errorForeground); fill-opacity: .95; pointer-events: none; }
+  .arch-panel { width: 320px; min-width: 260px; max-width: 38vw; flex: 0 0 auto; overflow-y: auto; padding: 12px 14px 80px; box-sizing: border-box;
+    border-left: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+    background: color-mix(in srgb, var(--vscode-editor-background) 96%, var(--vscode-foreground) 4%); }
+  .arch-panel-head { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent); }
+  .arch-panel-title { font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .arch-panel-meta { font-size: 11px; color: var(--vscode-descriptionForeground); }
+  .arch-conf { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; }
+  .arch-conf.high { background: color-mix(in srgb, #2bb39a 22%, transparent); color: #2bb39a; }
+  .arch-conf.medium { background: color-mix(in srgb, #e6a23c 22%, transparent); color: #e6a23c; }
+  .arch-conf.low { background: color-mix(in srgb, var(--vscode-descriptionForeground) 20%, transparent); color: var(--vscode-descriptionForeground); }
+  .arch-panel-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .arch-v-list { display: flex; flex-direction: column; gap: 8px; }
+  .arch-v-item { padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--vscode-errorForeground) 32%, transparent);
+    background: color-mix(in srgb, var(--vscode-errorForeground) 6%, var(--vscode-editor-background)); cursor: pointer; transition: border-color .12s ease, background .12s ease; }
+  .arch-v-item:hover, .arch-v-item.active { border-color: var(--vscode-errorForeground); background: color-mix(in srgb, var(--vscode-errorForeground) 12%, var(--vscode-editor-background)); }
+  .arch-v-route { font-weight: 600; font-size: 11.5px; word-break: break-word; }
+  .arch-v-meta { font-size: 10.5px; color: var(--vscode-descriptionForeground); margin-top: 2px; }
+  .arch-v-btns { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+  .arch-v-btns button { padding: 2px 6px; font-size: 10.5px; border-radius: 4px; }
+  .arch-ok { padding: 10px 12px; border-radius: 8px; font-size: 11.5px; color: #2bb39a;
+    background: color-mix(in srgb, #2bb39a 12%, transparent); border: 1px solid color-mix(in srgb, #2bb39a 35%, transparent); }
   .ego-group { display: inline-flex; gap: 2px; align-items: center; }
   .ego-group button { padding: 3px 8px; font-size: 11px; }
   /* Dependency Structure Matrix (DSM, Stage 29). */
@@ -177,9 +231,10 @@ ${Object.entries(UML_COLORS).map(([kind, color]) => `  .kind-${kind} { stroke: $
 </style>
 </head>
 <body>
-<div id="bar"><button data-level="module">${escape(strings.modules)}</button><button data-level="type">${escape(strings.types)}</button><span class="dir-group" id="dirGroup"><button data-dir="top-down" title="${escape(strings.topDownHint)}">${escape(strings.topDown)}</button><button data-dir="left-right" title="${escape(strings.leftRightHint)}">${escape(strings.leftRight)}</button></span><input id="search" type="search" placeholder="${escape(strings.searchPlaceholder)}" autocomplete="off"><label id="umlToggle" title="${escape(strings.umlHint)}" hidden><input type="checkbox" id="uml"><span> ${escape(strings.uml)}</span></label><label id="compactToggle" title="${escape(strings.compactHint)}"><input type="checkbox" id="compact" checked><span> ${escape(strings.compact)}</span></label><button id="fold" title="${escape(strings.foldHint)}" hidden>${escape(strings.fold)}</button><label id="transitiveToggle" title="${escape(strings.hideTransitiveHint)}"><input type="checkbox" id="transitive"><span> ${escape(strings.hideTransitive)}</span></label><label id="hubsToggle" title="${escape(strings.hideHubsHint)}" hidden><input type="checkbox" id="hubs"><span> ${escape(strings.hideHubs)}</span></label><span class="ego-group" id="egoGroup" title="${escape(strings.egoHint)}" hidden><button data-ego="all">${escape(strings.egoAll)}</button><button data-ego="1">${escape(strings.ego1)}</button><button data-ego="2">${escape(strings.ego2)}</button><button data-ego="blast">${escape(strings.egoBlast)}</button></span><span id="info"></span><div id="legend" data-colors="${LAYER_COLORS.length}"></div></div>
+<div id="bar"><button data-level="module">${escape(strings.modules)}</button><button data-level="type">${escape(strings.types)}</button><select id="archPattern" title="${escape(strings.archPatternHint)}" hidden><option value="auto">${escape(strings.archAuto)}</option><option value="layered">${escape(strings.archPatterns.layered)}</option><option value="onion">${escape(strings.archPatterns.onion)}</option><option value="hexagonal">${escape(strings.archPatterns.hexagonal)}</option><option value="mvc">${escape(strings.archPatterns.mvc)}</option><option value="microkernel">${escape(strings.archPatterns.microkernel)}</option><option value="pipeline">${escape(strings.archPatterns.pipeline)}</option></select><label id="archLinksToggle" title="${escape(strings.archAllLinksHint)}" hidden><input type="checkbox" id="archAllLinks"><span> ${escape(strings.archAllLinks)}</span></label><span class="dir-group" id="dirGroup"><button data-dir="top-down" title="${escape(strings.topDownHint)}">${escape(strings.topDown)}</button><button data-dir="left-right" title="${escape(strings.leftRightHint)}">${escape(strings.leftRight)}</button></span><input id="search" type="search" placeholder="${escape(strings.searchPlaceholder)}" autocomplete="off"><label id="umlToggle" title="${escape(strings.umlHint)}" hidden><input type="checkbox" id="uml"><span> ${escape(strings.uml)}</span></label><label id="compactToggle" title="${escape(strings.compactHint)}"><input type="checkbox" id="compact" checked><span> ${escape(strings.compact)}</span></label><button id="fold" title="${escape(strings.foldHint)}" hidden>${escape(strings.fold)}</button><label id="transitiveToggle" title="${escape(strings.hideTransitiveHint)}"><input type="checkbox" id="transitive"><span> ${escape(strings.hideTransitive)}</span></label><label id="hubsToggle" title="${escape(strings.hideHubsHint)}" hidden><input type="checkbox" id="hubs"><span> ${escape(strings.hideHubs)}</span></label><span class="ego-group" id="egoGroup" title="${escape(strings.egoHint)}" hidden><button data-ego="all">${escape(strings.egoAll)}</button><button data-ego="1">${escape(strings.ego1)}</button><button data-ego="2">${escape(strings.ego2)}</button><button data-ego="blast">${escape(strings.egoBlast)}</button></span><span id="info"></span><div id="legend" data-colors="${LAYER_COLORS.length}"></div></div>
 <svg id="graph"></svg>
 <div id="dsm" hidden></div>
+<div id="arch" hidden></div>
 <div id="relations"></div>
 <script nonce="${nonce}" src="${script}"></script>
 </body>

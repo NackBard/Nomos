@@ -12,8 +12,10 @@ import { analyse } from "./core/score";
 import { scorePage } from "./ui/page";
 import { scoreStrings } from "./ui/strings";
 import type { AnalysisRun as CoreRun } from "../core/model";
+import { analyzeArchitecture, resolveArchitecturePattern, resolveLayerRules } from "../core/architecture";
+import type { ArchitectureReport } from "../core/architecture";
 import type { ScoreProblemInput } from "../core/aiContext";
-import { askAiAboutScoreProblem, copyScoreProblemAiContext } from "../ui/aiBridge";
+import { askAiAboutArchitecture, askAiAboutScoreProblem, copyArchitectureAiContext, copyScoreProblemAiContext } from "../ui/aiBridge";
 
 const PanelType = "nomos.scoreDashboard";
 
@@ -60,6 +62,7 @@ export class ScorePanel {
   private runs: ScoreRun[] = [];
   private readonly scoreRunCache = new WeakMap<CoreRun, ScoreRun>();
   private readonly analysisCache = new WeakMap<CoreRun, Analysis>();
+  private lastArchReport: ArchitectureReport | undefined;
   private stale = false;
 
   constructor(private readonly host: ScorePanelHost) {}
@@ -121,11 +124,76 @@ export class ScorePanel {
     const previous = this.previousOf(this.runIndex);
     let data: SystemView | ModuleView | undefined;
     let missing: string | undefined;
+    const coreRun = this.coreRuns[this.runIndex];
+    const config = vscode.workspace.getConfiguration("nomos");
+    const archReport = coreRun
+      ? analyzeArchitecture(
+        [coreRun],
+        resolveArchitecturePattern(config.get("architecture.pattern", "auto")),
+        resolveLayerRules(config.get("architecture.layerRules", {})),
+      )
+      : undefined;
+    this.lastArchReport = archReport;
+
     if (analysis && this.shown.view === "module") {
-      data = moduleView(analysis, this.shown.module, this.shown.selected, previous);
-      if (!data) missing = this.shown.module;
+      const mv = moduleView(analysis, this.shown.module, this.shown.selected, previous);
+      if (!mv) missing = this.shown.module;
+      else {
+        if (archReport && archReport.totalModules > 0) {
+          const mod = archReport.modules.find((m) => m.id === mv.module.id);
+          mv.architecture = {
+            pattern: archReport.pattern,
+            mode: archReport.mode,
+            fitScore: archReport.fitScore,
+            coverage: archReport.coverage,
+            compliance: archReport.compliance,
+            confidence: archReport.confidence,
+            role: mod?.role,
+            violations: archReport.violations
+              .filter((v) => v.from === mv.module.id || v.to === mv.module.id)
+              .slice(0, 15)
+              .map((v) => ({
+                id: v.id,
+                kind: v.kind,
+                from: v.from,
+                to: v.to,
+                fromName: v.fromName,
+                toName: v.toName,
+                fromRole: v.fromRole,
+                toRole: v.toRole,
+                count: v.count,
+                file: v.file,
+                line: v.line,
+              })),
+          };
+        }
+        data = mv;
+      }
     } else if (analysis) {
       data = systemView(analysis, previous);
+      if (archReport && archReport.totalModules > 0) {
+        data.architecture = {
+          pattern: archReport.pattern,
+          mode: archReport.mode,
+          fitScore: archReport.fitScore,
+          coverage: archReport.coverage,
+          compliance: archReport.compliance,
+          confidence: archReport.confidence,
+          violations: archReport.violations.slice(0, 20).map((v) => ({
+            id: v.id,
+            kind: v.kind,
+            from: v.from,
+            to: v.to,
+            fromName: v.fromName,
+            toName: v.toName,
+            fromRole: v.fromRole,
+            toRole: v.toRole,
+            count: v.count,
+            file: v.file,
+            line: v.line,
+          })),
+        };
+      }
     }
     const { t } = this.host;
     this.panel.title = this.shown.view === "module" && data ? t("Score: {0}", (data as ModuleView).module.name) : t("Nomos: Score");
@@ -155,7 +223,7 @@ export class ScorePanel {
     created.onDidChangeViewState(() => {
       if (this.stale) this.send();
     });
-    created.webview.onDidReceiveMessage(async (message: { type: string; id?: string; index?: number; file?: string; line?: number; endLine?: number; module?: string; problem?: ScoreProblemInput }) => {
+    created.webview.onDidReceiveMessage(async (message: { type: string; id?: string; index?: number; file?: string; line?: number; endLine?: number; module?: string; problem?: ScoreProblemInput; violationId?: string }) => {
       if (message.type === "ready") this.send();
       else if (message.type === "system") {
         this.shown = { view: "system" };
@@ -173,6 +241,10 @@ export class ScorePanel {
         await copyScoreProblemAiContext(this.coreRuns[this.runIndex], message.problem, this.host.t);
       } else if (message.type === "askAi" && message.problem && this.coreRuns[this.runIndex]) {
         await askAiAboutScoreProblem(this.coreRuns[this.runIndex], message.problem, this.host.t);
+      } else if ((message.type === "archCopyAi" || message.type === "archAskAi") && this.lastArchReport && this.coreRuns[this.runIndex]) {
+        const violation = message.violationId ? this.lastArchReport.violations.find((v) => v.id === message.violationId) : undefined;
+        if (message.type === "archCopyAi") await copyArchitectureAiContext([this.coreRuns[this.runIndex]], this.lastArchReport, violation, this.host.t);
+        else await askAiAboutArchitecture([this.coreRuns[this.runIndex]], this.lastArchReport, violation, this.host.t);
       } else if (message.type === "open" && message.file && this.runs[this.runIndex]) {
         const uri = vscode.Uri.file(path.join(this.runs[this.runIndex].root, message.file));
         const column = created.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Beside : vscode.ViewColumn.One;
