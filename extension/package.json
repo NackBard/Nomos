@@ -2,7 +2,7 @@
   "name": "nomos",
   "displayName": "Nomos",
   "description": "%description%",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "publisher": "honestarchitector",
   "repository": {
     "type": "git",
@@ -164,6 +164,12 @@
         "command": "nomos.openGraphWindow",
         "title": "%command.openGraphWindow%",
         "icon": "$(empty-window)",
+        "category": "Nomos"
+      },
+      {
+        "command": "nomos.showTutorial",
+        "title": "%command.showTutorial%",
+        "icon": "$(book)",
         "category": "Nomos"
       },
       {
@@ -370,18 +376,18 @@
         "nomos.graph.viewMode": {
           "type": "string",
           "enum": [
-            "auto",
+            "architecture",
             "graph",
             "dsm",
-            "architecture"
+            "auto"
           ],
           "enumDescriptions": [
-            "%config.graph.viewMode.auto%",
+            "%config.graph.viewMode.architecture%",
             "%config.graph.viewMode.graph%",
             "%config.graph.viewMode.dsm%",
-            "%config.graph.viewMode.architecture%"
+            "%config.graph.viewMode.auto%"
           ],
-          "default": "auto",
+          "default": "architecture",
           "description": "%config.graph.viewMode%"
         },
         "nomos.graph.dsmThreshold": {

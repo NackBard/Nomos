@@ -35,10 +35,10 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
     off: { label: t("Hidden in the editor"), detail: t("Only in the Findings view.") },
   };
   const graphViews: Record<string, { label: string; detail: string }> = {
-    auto: { label: t("Auto (ask on large projects)"), detail: t("Shows the graph; offers the DSM matrix when the project exceeds the threshold.") },
+    architecture: { label: t("Architecture view"), detail: t("Show modules grouped by architectural pattern layers and highlight direction violations.") },
     graph: { label: t("Dependency graph"), detail: t("Always draw the directed layered graph.") },
     dsm: { label: t("DSM matrix"), detail: t("Always show the Dependency Structure Matrix.") },
-    architecture: { label: t("Architecture view"), detail: t("Show modules grouped by architectural pattern layers and highlight direction violations.") },
+    auto: { label: t("Auto (ask on large projects)"), detail: t("Shows the graph; offers the DSM matrix when the project exceeds the threshold.") },
   };
   const archPatterns: Record<string, { label: string; detail: string }> = {
     auto: { label: t("Auto-detect"), detail: t("Detect the closest structural pattern from module names and topology.") },
@@ -60,7 +60,7 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
     const lens = resolveCodeLensMode(settings.get("codeLens", "notable"));
     const look = settings.get<string>("diagnostics", "hint");
     const onSave = settings.get<boolean>("analyzeOnSave", false);
-    const graphView = resolveGraphViewMode(settings.get("graph.viewMode", "auto"));
+    const graphView = resolveGraphViewMode(settings.get("graph.viewMode", "architecture"));
     const archPattern = resolveArchitecturePattern(settings.get("architecture.pattern", "auto"));
     const aiButtons = resolveAiButtonsMode(settings.get("ai.uiButtons", "auto"));
     const items: (vscode.QuickPickItem & { id: string })[] = [
@@ -71,6 +71,7 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
       { id: "aiButtons", label: `$(sparkle) ${t("AI buttons")}`, description: (aiButtonsModes[aiButtons] ?? aiButtonsModes.auto).label, detail: t("Show or hide AI context and Ask AI buttons in panels and Quick Fixes.") },
       { id: "analyzeOnSave", label: `$(save) ${t("Analyze after saving")}`, description: onSave ? on : off, detail: t("Runs the analysis again after a file is saved.") },
       { id: "practices", label: `$(checklist) ${t("Practices…")}`, detail: t("Which rules run; metrics are shown either way.") },
+      { id: "tutorial", label: `$(book) ${t("Quick Tour…")}`, detail: t("Open the interactive step-by-step introduction to Nomos.") },
       { id: "all", label: `$(settings-gear) ${t("All Nomos settings…")}` },
     ];
     const picked = await vscode.window.showQuickPick(items, { title: t("Nomos: Settings"), placeHolder: t("Choose a setting to change") });
@@ -103,6 +104,9 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
       if (choice && choice.id !== look) await update("diagnostics", choice.id);
     } else if (picked.id === "practices") {
       await vscode.commands.executeCommand("nomos.choosePractices");
+      return;
+    } else if (picked.id === "tutorial") {
+      await vscode.commands.executeCommand("nomos.showTutorial");
       return;
     } else {
       await vscode.commands.executeCommand("workbench.action.openSettings", `@ext:${extensionId}`);

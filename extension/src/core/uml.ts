@@ -176,8 +176,36 @@ export function classDiagram(facts: Facts, typeIds: Iterable<string>, title: str
     relations.push({ from, to, kind: "dependency" });
   }
   // Deduplicated: two inheritance edges or a realization both declared and satisfied give one line.
+  // Multiple associations from the same class to the same target merge into one association with combined labels (no multi-edges).
   const unique = new Map(relations.map((r) => [`${r.from}\u0000${r.to}\u0000${r.kind}\u0000${r.label ?? ""}`, r]));
-  const sorted = [...unique.values()].sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to) || RANK[a.kind] - RANK[b.kind] || compare(a.label ?? "", b.label ?? ""));
+  const assocGroups = new Map<string, UmlRelation[]>();
+  const mergedRelations: UmlRelation[] = [];
+  for (const r of unique.values()) {
+    if (r.kind !== "association") {
+      mergedRelations.push(r);
+      continue;
+    }
+    const k = `${r.from}\u0000${r.to}`;
+    const list = assocGroups.get(k);
+    if (list) list.push(r);
+    else assocGroups.set(k, [r]);
+  }
+  for (const group of assocGroups.values()) {
+    if (group.length === 1) {
+      mergedRelations.push(group[0]);
+      continue;
+    }
+    const labels = [...new Set(group.map((r) => r.label).filter((l): l is string => Boolean(l)))].sort(compare);
+    const label = labels.length > 2 ? `${labels.slice(0, 2).join(", ")} +${labels.length - 2}` : labels.join(", ");
+    mergedRelations.push({
+      from: group[0].from,
+      to: group[0].to,
+      kind: "association",
+      ...(label ? { label } : {}),
+      ...(group.some((r) => r.many) ? { many: true } : {}),
+    });
+  }
+  const sorted = mergedRelations.sort((a, b) => compare(a.from, b.from) || compare(a.to, b.to) || RANK[a.kind] - RANK[b.kind] || compare(a.label ?? "", b.label ?? ""));
   const functions = facts.functions.filter((f) => f.type && shown.has(f.type));
   const classes = [...types.map((t) => umlClass(t, functions)), ...utilityClasses].sort((a, b) => compare(a.id, b.id));
   return { title, classes, relations: sorted };

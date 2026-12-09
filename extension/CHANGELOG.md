@@ -1,6 +1,20 @@
 # Changelog
 
-The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are compatible with the core across patch releases; `0.3.1` updates the core extension only while all `0.3.0` language packs continue to work without reinstallation.
+The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are compatible with the core across patch releases; `0.3.2` updates the core extension only while all `0.3.0` language packs continue to work without reinstallation.
+
+## 0.3.2
+
+- **Architecture View by default & one-click toolbar switcher**:
+  - `nomos.graph.viewMode` now defaults to `"architecture"`. A compact view dropdown directly in the toolbar switches between **Architecture**, **Dependency graph**, and **DSM matrix** (and between **Type architecture**, **Type graph**, and **UML classes** on the type level) without opening settings.
+  - Clicking a module in the Architecture View pins it with explicit **Types** and **Score** buttons; double-clicking opens its types directly. Small or unclassified projects show a quick **Open dependency graph** hint.
+- **Type Architecture View (colored zones)**:
+  - Drilling into a module now opens **Type Architecture** by default, grouping types into language-agnostic colored zones (**Entrypoints & Orchestration**, **Contracts & Abstractions**, **Core Logic**, **Data & Models**, **Functions & Utilities**, **Neighboring Modules**) or **By file**, with side-by-side zones for module pairs (`A ↔ B`).
+  - Large zones automatically fold by file and show a **Collapse** control in the zone header after expanding.
+- **Clean toolbar & zero multi-edges**:
+  - Replaced the crowded toolbar with a single clean row: explicit **`← Modules`** back button with module breadcrumb (`Alt+←` / `Backspace`), compact **`Display ▾`** popover for layout direction and decluttering filters, and a contextual **`Focus ▾`** selector for ego-graph depth.
+  - Eliminated multi-edges across Architecture View, Type Architecture, Dependency Graph, and UML (at most one curve per node pair, bidirectional arrowheads, soft logarithmic stroke width by total weight, and merged UML association labels).
+- **Optional first-run Quick Tour (`nomos.showTutorial`)**:
+  - On first launch in a workspace without cached analysis, Nomos gently offers a 5-step interactive **Quick Tour** (never opens without consent, never repeats, and stays reachable via Command Palette → **Nomos: Quick Tour** or **Nomos: Settings**).
 
 ## 0.3.1
 

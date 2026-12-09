@@ -183,3 +183,25 @@ test("the free functions of a module are one «utility» class with static opera
   assert.deepEqual(whole.classes.filter((c) => c.stereotype === "utility").map((c) => c.id), ["M «utility»", "P2 «utility»"]);
   assert.ok(whole.relations.some((r) => r.from === "P2 «utility»" && r.to === "M «utility»" && r.kind === "dependency"), "utilities depend on each other through calls");
 });
+
+test("multiple associations to the same target merge into one relation without multi-edges", () => {
+  const multi: Facts = {
+    ...facts,
+    types: [
+      {
+        id: "M.Tree", name: "Tree", module: "M", kind: "class", location: at(1), metrics: {},
+        members: [
+          { name: "left", kind: "field", typeName: "Node", type: "M.Node" },
+          { name: "right", kind: "field", typeName: "Node", type: "M.Node" },
+          { name: "children", kind: "field", typeName: "Node[]", type: "M.Node", isCollection: true },
+        ],
+      },
+      { id: "M.Node", name: "Node", module: "M", kind: "class", location: at(10), metrics: {} },
+    ],
+    functions: [],
+    dependencies: [],
+  };
+  const diagram = classDiagram(multi, ["M.Tree", "M.Node"], "M");
+  assert.equal(diagram.relations.length, 1);
+  assert.deepEqual(diagram.relations[0], { from: "M.Tree", to: "M.Node", kind: "association", label: "children, left +1", many: true });
+});

@@ -64,5 +64,6 @@
   "config.ai.uiButtons": "When to show 'AI context' and 'Ask AI' buttons in Nomos panels and Quick Fixes.",
   "config.ai.uiButtons.auto": "Show only when a VS Code chat model or known AI assistant extension is detected.",
   "config.ai.uiButtons.always": "Always show AI context and Ask AI buttons.",
-  "config.ai.uiButtons.never": "Never show AI context and Ask AI buttons."
+  "config.ai.uiButtons.never": "Never show AI context and Ask AI buttons.",
+  "command.showTutorial": "Quick Tour"
 }

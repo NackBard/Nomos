@@ -3,6 +3,8 @@ import path from "node:path";
 import * as vscode from "vscode";
 import { analyzeArchitecture, resolveArchitecturePattern, resolveLayerRules } from "../core/architecture";
 import type { ArchitectureReport } from "../core/architecture";
+import { buildTypeArchitecture } from "../core/typeArchitecture";
+import type { TypeGroupBy } from "../core/typeArchitecture";
 import { inspectCommand } from "../core/bundle";
 import type { AnalysisRun } from "../core/model";
 import {
@@ -41,6 +43,9 @@ let stale = false;
 const CompactKey = "nomos.graph.compact";
 const TransitiveKey = "nomos.graph.hideTransitive";
 const HubsKey = "nomos.graph.hideHubs";
+const TypeViewKey = "nomos.graph.typeViewMode";
+const TypeGroupKey = "nomos.graph.typeGroupBy";
+type TypeViewMode = "architecture" | "graph" | "uml";
 let memory: vscode.Memento | undefined;
 let opened: string[] = [];
 let closed: string[] = [];
@@ -74,7 +79,7 @@ function graphDirection(): GraphDirection {
 
 async function resolveModuleView(runs: AnalysisRun[]): Promise<ResolvedGraphView | undefined> {
   const config = vscode.workspace.getConfiguration("nomos");
-  const mode = resolveGraphViewMode(config.get("graph.viewMode", "auto"));
+  const mode = resolveGraphViewMode(config.get("graph.viewMode", "architecture"));
   const threshold = resolveDsmThreshold(config.get("graph.dsmThreshold", DefaultDsmThreshold));
   const size = countModuleGraphSize(runs);
   const large = isLargeGraph(size.modules, size.edges, threshold);
@@ -147,6 +152,7 @@ async function send(): Promise<void> {
       pendingReveal = undefined;
       void panel.webview.postMessage({
         type: "dsm",
+        viewMode: "dsm",
         dsm,
         reveal,
         revealFile,
@@ -167,6 +173,7 @@ async function send(): Promise<void> {
       pendingReveal = undefined;
       void panel.webview.postMessage({
         type: "architecture",
+        viewMode: "architecture",
         report,
         reveal,
         revealFile,
@@ -174,6 +181,29 @@ async function send(): Promise<void> {
         strings: graphStringsForPanel(t),
       });
       return;
+    }
+  }
+
+  if (level === "type" && focus && shown) {
+    const rawTypeView = memory?.get<string>(TypeViewKey, "architecture");
+    const typeViewMode: TypeViewMode = rawTypeView === "graph" || rawTypeView === "uml" ? rawTypeView : "architecture";
+    uml = typeViewMode === "uml";
+    if (typeViewMode === "architecture") {
+      const rawGroup = memory?.get<string>(TypeGroupKey, "role");
+      const groupBy: TypeGroupBy = rawGroup === "file" ? "file" : "role";
+      const report = buildTypeArchitecture(runs, focus.module, focus.peer, groupBy, t);
+      if (report) {
+        panel.title = t("Nomos: Type Architecture");
+        void panel.webview.postMessage({
+          type: "typeArchitecture",
+          viewMode: "type-arch",
+          report,
+          highlightFile: focusedFile,
+          inspect: inspector() !== undefined,
+          strings: graphStringsForPanel(t),
+        });
+        return;
+      }
     }
   }
 
@@ -228,6 +258,7 @@ async function send(): Promise<void> {
   pendingReveal = undefined;
   void panel.webview.postMessage({
     type: "graph",
+    viewMode: level === "type" ? (uml ? "type-uml" : "type-graph") : "graph",
     level,
     focus,
     graph,
@@ -312,6 +343,8 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
     egoCenter?: string;
     pattern?: string;
     violationId?: string;
+    mode?: string;
+    groupBy?: string;
   }) => {
     if (message.type === "inspect" && message.id) {
       const command = inspector();
@@ -357,6 +390,26 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
       void send();
     } else if (message.type === "uml") {
       uml = message.on === true;
+      await context.globalState.update(TypeViewKey, uml ? "uml" : "graph");
+      void send();
+    } else if (message.type === "viewMode" && (message.mode === "architecture" || message.mode === "graph" || message.mode === "dsm")) {
+      const cfg = vscode.workspace.getConfiguration("nomos");
+      const seen = cfg.inspect("graph.viewMode");
+      const target = seen?.workspaceFolderValue !== undefined
+        ? vscode.ConfigurationTarget.WorkspaceFolder
+        : seen?.workspaceValue !== undefined
+          ? vscode.ConfigurationTarget.Workspace
+          : vscode.ConfigurationTarget.Global;
+      sessionViewChoice = undefined;
+      await cfg.update("graph.viewMode", message.mode, target);
+      void send();
+    } else if (message.type === "typeViewMode" && (message.mode === "type-arch" || message.mode === "type-graph" || message.mode === "type-uml")) {
+      const next: TypeViewMode = message.mode === "type-uml" ? "uml" : message.mode === "type-graph" ? "graph" : "architecture";
+      uml = next === "uml";
+      await context.globalState.update(TypeViewKey, next);
+      void send();
+    } else if (message.type === "typeGroupBy" && (message.groupBy === "role" || message.groupBy === "file")) {
+      await context.globalState.update(TypeGroupKey, message.groupBy);
       void send();
     } else if (message.type === "level") {
       level = message.level === "type" && focus ? "type" : "module";

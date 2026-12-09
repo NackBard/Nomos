@@ -14,8 +14,8 @@ function compare(a: string, b: string): number {
 
 /** Normalizes `nomos.graph.viewMode` from VS Code settings. */
 export function resolveGraphViewMode(raw: unknown): GraphViewMode {
-  if (raw === "graph" || raw === "dsm" || raw === "architecture") return raw;
-  return "auto";
+  if (raw === "auto" || raw === "graph" || raw === "dsm" || raw === "architecture") return raw;
+  return "architecture";
 }
 
 /** Normalizes `nomos.graph.dsmThreshold` from VS Code settings. */

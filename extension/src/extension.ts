@@ -22,6 +22,7 @@ import { exportClassDiagram } from "./ui/exportDiagram";
 import type { DiagramTarget } from "./ui/exportDiagram";
 import { openGraphWindow, refreshGraph, revealModuleInGraph, showGraph } from "./ui/graphPanel";
 import { showSettingsMenu } from "./ui/settingsMenu";
+import { maybeOfferTutorial, showTutorial } from "./ui/tutorialPanel";
 import { interfaceTranslator } from "./ui/translate";
 import { SidebarViewProvider } from "./ui/sidebarView";
 import type { SidebarFindingItem } from "./ui/sidebarView";
@@ -825,6 +826,7 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     vscode.commands.registerCommand("nomos.inspectScore", (target?: ScoreInspectTarget) => scorePanel.inspect(target)),
     vscode.commands.registerCommand("nomos.choosePractices", choosePractices),
     vscode.commands.registerCommand("nomos.settings", () => showSettingsMenu(context.extension.id)),
+    vscode.commands.registerCommand("nomos.showTutorial", () => showTutorial(context)),
     vscode.commands.registerCommand("nomos.exportClassDiagram", (target?: DiagramTarget) => exportClassDiagram(runs, target)),
     vscode.commands.registerCommand("nomos.revealInGraph", (arg?: unknown) => {
       const ref = extractModuleRef(arg);
@@ -892,11 +894,13 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     }),
   );
 
+  let restoredFromCache = false;
   // Restore the last analysis from globalStorage on startup without running any analyzer (Stage 23.1, D-042).
   const folders = workspaceFolders();
   if (vscode.workspace.isTrusted && folders.length) {
     const cached = loadSnapshotData(snapshotPath(storage, folders));
     if (cached?.runs.length) {
+      restoredFromCache = true;
       runs = cached.runs;
       if (cached.fileGlobs) {
         for (const [key, globs] of Object.entries(cached.fileGlobs)) globsByRunKey.set(key, globs);
@@ -910,6 +914,10 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     }
   } else {
     void refreshOnboarding();
+  }
+
+  if (context.extensionMode !== vscode.ExtensionMode.Test && folders.length > 0 && !restoredFromCache) {
+    maybeOfferTutorial(context);
   }
 
   const api: NomosApi = { runs: () => runs, previousRuns: () => previousRuns, isStale: () => stale, errors: () => errors, registry, onDidAnalyze: analyzedEvent.event };

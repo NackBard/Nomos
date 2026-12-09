@@ -7,7 +7,12 @@
   const bar = document.getElementById("bar");
   const legend = document.getElementById("legend");
   const colors = Number(legend.dataset.colors);
-  const buttons = [...document.querySelectorAll("button[data-level]")];
+  const backModulesBtn = document.getElementById("backModules");
+  const crumbEl = document.getElementById("crumb");
+  const viewModeSelect = document.getElementById("viewMode");
+  const typeGroupBySelect = document.getElementById("typeGroupBy");
+  const displayMenu = document.getElementById("displayMenu");
+  const displaySummary = document.getElementById("displaySummary");
   const dirGroup = document.getElementById("dirGroup");
   const dirButtons = [...document.querySelectorAll("button[data-dir]")];
   const dsmContainer = document.getElementById("dsm");
@@ -19,15 +24,17 @@
   const transitiveCheck = document.getElementById("transitive");
   const hubsBox = document.getElementById("hubsToggle");
   const hubsCheck = document.getElementById("hubs");
-  const egoGroup = document.getElementById("egoGroup");
-  const egoButtons = [...document.querySelectorAll("button[data-ego]")];
+  const egoSelect = document.getElementById("egoSelect");
   const relations = document.getElementById("relations");
   const searchInput = document.getElementById("search");
   let viewKind = "graph";
+  let currentLevel = "module";
   let dsmState = null;
   let archState = null;
+  let typeArchState = null;
   let archShowAllLinks = false;
   const archExpandedFolders = new Set();
+  const typeArchExpandedFiles = new Set();
   let hideTransitiveOn = false;
   let hiddenTransitiveCount = 0;
   let hideHubsOn = false;
@@ -98,8 +105,6 @@
   const BOX_MAX = 380;
   // A compartment longer than this shows its first lines and "+N" for the rest.
   const BOX_ROWS = 8;
-  const umlBox = document.getElementById("umlToggle");
-  const umlCheck = document.getElementById("uml");
   let umlOn = false;
   let boxes = [];
   // The compact view (D-064): links of several kinds between two nodes are one line, a bundle, that opens on a click;
@@ -618,9 +623,54 @@
   function updateEgoUI() {
     const activeNodeId = egoCenterId ?? selectedId;
     const show = viewKind === "graph" && activeNodeId !== null;
-    egoGroup.hidden = !show;
+    if (!egoSelect) return;
+    egoSelect.hidden = !show;
     if (!show) return;
-    egoButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ego === egoMode)));
+    egoSelect.value = egoMode;
+  }
+
+  function syncToolbarNav(lvl, activeMode, crumbText) {
+    currentLevel = lvl;
+    if (backModulesBtn) {
+      backModulesBtn.hidden = lvl !== "type";
+      backModulesBtn.textContent = S.backToModules;
+      backModulesBtn.title = S.backToModulesHint;
+    }
+    if (crumbEl) {
+      crumbEl.hidden = lvl !== "type" || !crumbText;
+      crumbEl.textContent = crumbText || "";
+      crumbEl.title = crumbText || "";
+    }
+    if (viewModeSelect) {
+      viewModeSelect.title = S.viewModeHint;
+      const opts = lvl === "type"
+        ? [
+            { value: "type-arch", label: S.viewTypeArchitecture },
+            { value: "type-graph", label: S.viewTypeGraph },
+            { value: "type-uml", label: S.viewTypeUml },
+          ]
+        : [
+            { value: "architecture", label: S.viewArchitecture },
+            { value: "graph", label: S.viewGraph },
+            { value: "dsm", label: S.viewDsm },
+          ];
+      viewModeSelect.replaceChildren();
+      for (const o of opts) {
+        const opt = document.createElement("option");
+        opt.value = o.value;
+        opt.textContent = o.label;
+        viewModeSelect.appendChild(opt);
+      }
+      viewModeSelect.value = activeMode;
+    }
+  }
+
+  function updateDisplayMenuBadge() {
+    if (!displayMenu || !displaySummary) return;
+    const activeCount = (hideTransitiveOn ? 1 : 0) + (hideHubsOn ? 1 : 0);
+    displayMenu.classList.toggle("has-active", activeCount > 0);
+    displaySummary.textContent = activeCount > 0 ? `${S.displayMenu} (${activeCount})` : S.displayMenu;
+    displaySummary.title = S.displayMenuHint;
   }
 
   function requestEgo(centerId, mode) {
@@ -789,16 +839,6 @@
         setKind(kind, shown);
         toggle.setAttribute("aria-pressed", String(shown));
       });
-    }
-    // A bundle is a line of no kind of its own: the legend shows what it looks like when the graph has one.
-    if (compactOn && pairsOf(edges).some((p) => new Set(p.edges.filter((e) => !e.kind.startsWith("uml-")).map((e) => e.kind)).size > 1)) {
-      const entry = legend.appendChild(document.createElement("span"));
-      entry.className = "bundle";
-      const sample = element("svg", { viewBox: "0 0 30 12" }, entry);
-      element("path", { d: "M1 6H29", class: "edge bundle" }, sample);
-      const badge = element("g", { class: "badge" }, sample);
-      element("circle", { cx: 15, cy: 6, r: 5 }, badge);
-      entry.append(S.bundle);
     }
     const shapes = new Map(nodes.filter((n) => n.kind && !n.box).map((n) => [n.kind, n.shape]));
     for (const kind of [...shapes.keys()].sort()) {
@@ -1069,35 +1109,53 @@
     return [...pairs.values()];
   }
 
-  // What is drawn for a pair: each shown link on its own or, in the compact view, one line. Links of several kinds are a
-  // bundle that opens on a click; links of one kind both ways are a line with a fin each way. `open` marks an opened bundle.
+  const EDGE_KIND_PRIORITY = { inheritance: 0, call: 1, "type-ref": 2, import: 3 };
+  const UML_KIND_PRIORITY = { "uml-embed": 0, "uml-generalization": 1, "uml-realization": 2, "uml-association": 3, "uml-dependency": 4 };
+
+  // What is drawn for a pair: strictly at most one line per pair of nodes (no multi-edges).
+  // All link kinds and directions stay listed in the tooltip and relations panel.
   function shapesOf(pair) {
     const visible = pair.edges.filter((e) => !hidden.has(e.kind));
-    const single = (edge) => ({ pair, edges: [edge], from: edge.from, to: edge.to, route: edge.from === pair.from ? pair.route : [...pair.route].reverse(), kind: edge.kind, forward: true, backward: false });
-    const uml = visible.filter((e) => e.kind.startsWith("uml-")).map(single);
+    if (!visible.length) return { items: [], open: false };
+    const uml = visible.filter((e) => e.kind.startsWith("uml-"));
     const rest = visible.filter((e) => !e.kind.startsWith("uml-"));
-    const several = new Set(rest.map((e) => e.kind)).size > 1;
-    if (!compactOn || rest.length < 2 || (several && expanded.has(pair.key))) {
-      const items = rest.map(single);
-      const open = compactOn && several;
-      if (open) {
-        // The lines of an opened bundle share their route and meet again in its middle: each puts its fin and name at
-        // its own point along the route, and the mark that bundles them again takes the point nearest the middle.
-        const slots = Array.from({ length: items.length + 1 }, (_, j) => 0.3 + (0.4 * j) / items.length);
-        const middle = Math.round(items.length / 2);
-        items.forEach((item, k) => (item.spot = slots[k < middle ? k : k + 1]));
-        items[0].badgeSpot = slots[middle];
-      }
-      return { items: [...uml, ...items], open };
+    const items = [];
+    if (uml.length) {
+      const sorted = [...uml].sort((a, b) => (UML_KIND_PRIORITY[a.kind] ?? 99) - (UML_KIND_PRIORITY[b.kind] ?? 99));
+      const primary = sorted[0];
+      items.push({
+        pair,
+        edges: uml,
+        from: primary.from,
+        to: primary.to,
+        route: primary.from === pair.from ? pair.route : [...pair.route].reverse(),
+        kind: primary.kind,
+        forward: true,
+        backward: false,
+      });
+    } else if (rest.length) {
+      const sorted = [...rest].sort((a, b) => (EDGE_KIND_PRIORITY[a.kind] ?? 99) - (EDGE_KIND_PRIORITY[b.kind] ?? 99));
+      const primary = sorted[0];
+      const forward = rest.some((e) => e.from === pair.from);
+      const backward = rest.some((e) => e.from !== pair.from);
+      items.push({
+        pair,
+        edges: rest,
+        from: pair.from,
+        to: pair.to,
+        route: pair.route,
+        kind: primary.kind,
+        forward,
+        backward,
+        bundle: false,
+      });
     }
-    const forward = rest.some((e) => e.from === pair.from), backward = rest.some((e) => e.from !== pair.from);
-    const merged = { pair, edges: rest, from: pair.from, to: pair.to, route: pair.route, kind: several ? "bundle" : rest[0].kind, forward, backward, bundle: several };
-    return { items: [...uml, merged], open: false };
+    return { items, open: false };
   }
 
   const weightOf = (edges) => edges.reduce((sum, e) => sum + e.weight, 0);
-  // A bundle and a trunk are as thick as the links they hold, on a log scale, so one heavy line does not hide the rest.
-  const thickness = (weight) => String(1.5 + Math.min(3, Math.log2(Math.max(weight, 1)) / 2));
+  // Subtle logarithmic stroke width (1.3px–3.4px) so heavy links stand out without overwhelming the canvas.
+  const thickness = (weight) => (1.3 + Math.min(2.1, Math.log2(Math.max(weight, 1)) * 0.35)).toFixed(2);
 
   function linkLine(edge) {
     const { index } = scene;
@@ -1127,12 +1185,15 @@
     const fromNode = index.get(item.from), toNode = index.get(item.to);
     const skip = !graph.groups && Math.abs(fromNode.layer - toNode.layer) > 1;
     const skipCls = skip ? " skip" : "";
-    const pair = item.bundle || item.edges.length > 1 && !edge.pair ? undefined : edge.pair;
+    const pair = item.edges.find((e) => e.pair)?.pair;
     const parts = [];
     // A cycle keeps the line of its kind and gets a red underlay.
     if (item.edges.some((e) => e.cycle)) parts.push(element("path", { d, class: `halo${skipCls}` }, lineLayer));
     const line = element("path", { d, class: `${item.bundle ? "edge bundle" : `edge kind-${item.kind}`}${skipCls}` }, lineLayer);
-    if (item.bundle) line.style.strokeWidth = thickness(weightOf(item.edges));
+    if (!item.kind.startsWith("uml-")) {
+      const totalWeight = weightOf(item.edges);
+      if (totalWeight > 1) line.style.strokeWidth = thickness(totalWeight);
+    }
     const hit = element("path", { d, class: item.bundle || pair ? "hit open" : "hit" }, lineLayer);
     parts.push(line, hit);
     const fins = [];
@@ -1301,29 +1362,28 @@
     viewKind = "graph";
     dsmState = null;
     archState = null;
+    typeArchState = null;
     dsmContainer.hidden = true;
     dsmContainer.replaceChildren();
     archContainer.hidden = true;
     archContainer.replaceChildren();
     if (archPatternSelect) archPatternSelect.hidden = true;
+    if (typeGroupBySelect) typeGroupBySelect.hidden = true;
     if (archLinksToggle) archLinksToggle.hidden = true;
+    if (displayMenu) {
+      displayMenu.hidden = false;
+      displayMenu.open = false;
+    }
     svg.hidden = false;
     revealedModuleId = reveal ?? null;
     revealedFile = revealFile ?? null;
     highlightFile = level === "type" ? (activeHighlightFile ?? null) : null;
     spotlight = null;
-    buttons.forEach((b) => {
-      b.hidden = false;
-      b.setAttribute("aria-pressed", String(b.dataset.level === level));
-      if (b.dataset.level === "type") b.disabled = !focus;
-    });
+    focused = level === "type";
+    syncToolbarNav(level, focused ? (umlOn ? "type-uml" : "type-graph") : "graph", focused ? title(level, focus) : "");
     if (dirGroup) dirGroup.hidden = false;
     dirButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dir === direction)));
-    focused = level === "type";
-    // UML applies to the types level; the host keeps the choice while the user moves between modules.
-    umlBox.hidden = !focused;
-    umlCheck.checked = umlOn;
-    compactBox.hidden = false;
+    compactBox.hidden = focused;
     compactCheck.checked = compactOn;
     foldButton.hidden = focused || !compactOn || !opened;
     transitiveBox.hidden = focused && umlOn;
@@ -1332,6 +1392,7 @@
     hubsBox.hidden = focused || (hubCount === 0 && !hideHubsOn);
     hubsCheck.checked = hideHubsOn;
     hubsBox.lastChild.textContent = ` ${hubCount > 0 ? fmt(S.hideHubsCount, hubCount) : S.hideHubs}`;
+    updateDisplayMenuBadge();
     for (const node of graph.nodes) if (node.uml) node.box = classBox(node.uml);
     svg.replaceChildren();
     const cyclic = graph.nodes.filter((n) => n.cycle).length;
@@ -1579,10 +1640,18 @@
     viewKind = "dsm";
     scene = null;
     archState = null;
+    typeArchState = null;
     archContainer.hidden = true;
     archContainer.replaceChildren();
     if (archPatternSelect) archPatternSelect.hidden = true;
+    if (typeGroupBySelect) typeGroupBySelect.hidden = true;
     if (archLinksToggle) archLinksToggle.hidden = true;
+    if (displayMenu) {
+      displayMenu.hidden = true;
+      displayMenu.open = false;
+    }
+    if (egoSelect) egoSelect.hidden = true;
+    syncToolbarNav("module", "dsm", "");
     revealedModuleId = reveal ?? null;
     revealedFile = revealFile ?? null;
     highlightFile = null;
@@ -1591,14 +1660,6 @@
     svg.replaceChildren();
     dsmContainer.hidden = false;
     dsmContainer.replaceChildren();
-    buttons.forEach((b) => { b.hidden = true; });
-    if (dirGroup) dirGroup.hidden = true;
-    umlBox.hidden = true;
-    compactBox.hidden = true;
-    foldButton.hidden = true;
-    transitiveBox.hidden = true;
-    hubsBox.hidden = true;
-    egoGroup.hidden = true;
 
     info.textContent = dsm.nodes.length
       ? fmt(S.dsmSummary, dsm.nodes.length, dsm.cells.length, dsm.backEdgeCount)
@@ -1837,7 +1898,7 @@
     }, parent);
   }
 
-  function drawArchEdgePath(parent, x1, y1, x2, y2, cls, bend) {
+  function drawArchEdgePath(parent, x1, y1, x2, y2, cls, bend, bidirectional = false, weight = 1) {
     const mx = (x1 + x2) / 2;
     const my = (y1 + y2) / 2;
     const dx = x2 - x1;
@@ -1850,22 +1911,28 @@
     const cy = my + ny * curve;
     const d = `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
     const path = element("path", { d, class: `arch-edge ${cls}` }, parent);
-    // Arrowhead near target end
-    const tx = x2 - cx;
-    const ty = y2 - cy;
-    const tlen = Math.hypot(tx, ty) || 1;
-    const ux = tx / tlen;
-    const uy = ty / tlen;
-    const tipX = x2 - ux * 4;
-    const tipY = y2 - uy * 4;
-    const s = cls.includes("violation") ? 8 : 6;
-    const px = -uy * (s * 0.52);
-    const py = ux * (s * 0.52);
-    const head = element("polygon", {
-      class: `arch-edge-head ${cls}`,
-      points: `${tipX},${tipY} ${tipX - ux * s + px},${tipY - uy * s + py} ${tipX - ux * s - px},${tipY - uy * s - py}`,
-    }, parent);
-    return { path, head };
+    if (weight > 1 && !cls.includes("violation")) {
+      path.style.strokeWidth = (1.25 + Math.min(1.95, Math.log2(weight) * 0.32)).toFixed(2);
+    }
+    const makeHead = (tipBaseX, tipBaseY, fromX, fromY) => {
+      const tx = tipBaseX - fromX;
+      const ty = tipBaseY - fromY;
+      const tlen = Math.hypot(tx, ty) || 1;
+      const ux = tx / tlen;
+      const uy = ty / tlen;
+      const tipX = tipBaseX - ux * 4;
+      const tipY = tipBaseY - uy * 4;
+      const s = cls.includes("violation") ? 8 : 6;
+      const px = -uy * (s * 0.52);
+      const py = ux * (s * 0.52);
+      return element("polygon", {
+        class: `arch-edge-head ${cls}`,
+        points: `${tipX},${tipY} ${tipX - ux * s + px},${tipY - uy * s + py} ${tipX - ux * s - px},${tipY - uy * s - py}`,
+      }, parent);
+    };
+    const head = makeHead(x2, y2, cx, cy);
+    const head2 = bidirectional ? makeHead(x1, y1, cx, cy) : null;
+    return { path, head, head2 };
   }
 
   function describeArchModule(report, mod) {
@@ -1876,6 +1943,18 @@
     titleEl.textContent = mod.name;
     const actions = head.appendChild(document.createElement("div"));
     actions.className = "rel-actions";
+    const typesBtn = actions.appendChild(document.createElement("button"));
+    typesBtn.type = "button";
+    typesBtn.className = "rel-btn";
+    typesBtn.textContent = S.archOpenTypes;
+    typesBtn.addEventListener("click", () => vscode.postMessage({ type: "focus", module: mod.id }));
+    if (inspectOn) {
+      const scoreBtn = actions.appendChild(document.createElement("button"));
+      scoreBtn.type = "button";
+      scoreBtn.className = "rel-btn";
+      scoreBtn.textContent = S.archOpenScore;
+      scoreBtn.addEventListener("click", () => vscode.postMessage({ type: "inspect", language: mod.language, role: "module", id: mod.id }));
+    }
     if (S.copyAi) {
       const copyBtn = actions.appendChild(document.createElement("button"));
       copyBtn.type = "button";
@@ -1977,10 +2056,13 @@
         const visible = archShowAllLinks || touchesActive;
         e.path.style.display = visible ? "" : "none";
         e.head.style.display = visible ? "" : "none";
+        if (e.head2) e.head2.style.display = visible ? "" : "none";
         e.path.classList.toggle("near", touchesActive);
         e.head.classList.toggle("near", touchesActive);
+        if (e.head2) e.head2.classList.toggle("near", touchesActive);
         e.path.classList.toggle("arch-dim", visible && activeId && !touchesActive);
         e.head.classList.toggle("arch-dim", visible && activeId && !touchesActive);
+        if (e.head2) e.head2.classList.toggle("arch-dim", visible && activeId && !touchesActive);
       }
     }
   }
@@ -1989,6 +2071,7 @@
     viewKind = "architecture";
     scene = null;
     dsmState = null;
+    typeArchState = null;
     revealedModuleId = reveal ?? null;
     revealedFile = revealFile ?? null;
     highlightFile = null;
@@ -2001,18 +2084,13 @@
     archContainer.replaceChildren();
     relations.replaceChildren();
 
-    buttons.forEach((b) => {
-      b.hidden = false;
-      b.setAttribute("aria-pressed", String(b.dataset.level === "module"));
-      if (b.dataset.level === "type") b.disabled = true;
-    });
-    if (dirGroup) dirGroup.hidden = true;
-    umlBox.hidden = true;
-    compactBox.hidden = true;
-    foldButton.hidden = true;
-    transitiveBox.hidden = true;
-    hubsBox.hidden = true;
-    egoGroup.hidden = true;
+    syncToolbarNav("module", "architecture", "");
+    if (typeGroupBySelect) typeGroupBySelect.hidden = true;
+    if (displayMenu) {
+      displayMenu.hidden = true;
+      displayMenu.open = false;
+    }
+    if (egoSelect) egoSelect.hidden = true;
     legend.replaceChildren();
 
     if (archPatternSelect) {
@@ -2073,6 +2151,17 @@
       title.textContent = archRoleName(zone.id);
       const count = element("text", { x: x + w - 14, y: y + 20, class: "arch-zone-count" }, zonesLayer);
       count.textContent = String(zone.modules.length);
+      const zonePrefix = `${zone.id}:`;
+      const hasExpanded = [...archExpandedFolders].some((k) => k.startsWith(zonePrefix));
+      if (hasExpanded) {
+        const collapseBtn = element("text", { x: x + w - 42, y: y + 20, class: "arch-zone-collapse" }, zonesLayer);
+        collapseBtn.textContent = S.archCollapseZone;
+        collapseBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          for (const k of [...archExpandedFolders]) if (k.startsWith(zonePrefix)) archExpandedFolders.delete(k);
+          drawArchitecture(report, archState?.selectedModId ?? undefined, revealedFile ?? undefined);
+        });
+      }
       zoneBoxes.push({ id: zone.id, x, y, w, h });
 
       for (const p of placed) {
@@ -2274,32 +2363,60 @@
     archSvg.setAttribute("width", String(totalW));
     archSvg.setAttribute("height", String(totalH));
 
-    // Draw edges between placed tiles (deduplicated when folded into folder chips)
+    // Draw edges between placed tiles — strictly at most one edge per unordered pair of tiles (no multi-edges).
     const edgeItems = [];
-    const seenEdgeKey = new Set();
     const violationByPair = new Map(report.violations.map((v) => [`${v.from}\u0000${v.to}`, v]));
-
-    report.edges.forEach((e, idx) => {
+    const tilePairs = new Map();
+    for (const e of report.edges) {
       const a = modToTile.get(e.from);
       const b = modToTile.get(e.to);
-      if (!a || !b || a === b) return;
+      if (!a || !b || a === b) continue;
+      const ordered = a.tile.id < b.tile.id;
+      const key = ordered ? `${a.tile.id}\u0000${b.tile.id}` : `${b.tile.id}\u0000${a.tile.id}`;
       const isViolation = Boolean(e.violation);
-      const key = `${a.tile.id}\u0000${b.tile.id}\u0000${isViolation ? "V" : "N"}`;
-      if (seenEdgeKey.has(key)) return;
-      seenEdgeKey.add(key);
-
-      const bend = (idx % 2 === 0 ? 1 : -1) * (isViolation ? 1.15 : 0.75);
-      const { path, head } = drawArchEdgePath(edgesLayer, a.cx, a.cy, b.cx, b.cy, isViolation ? "violation" : "normal", bend);
       const v = violationByPair.get(`${e.from}\u0000${e.to}`);
+      let entry = tilePairs.get(key);
+      if (!entry) {
+        entry = { a, b, forward: true, backward: false, isViolation, violationId: v?.id ?? null, weight: e.count ?? 1 };
+        tilePairs.set(key, entry);
+      } else {
+        if (entry.a === a) entry.forward = true;
+        else entry.backward = true;
+        entry.weight += e.count ?? 1;
+        if (isViolation && !entry.isViolation) {
+          entry.a = a;
+          entry.b = b;
+          entry.isViolation = true;
+          entry.violationId = v?.id ?? null;
+        }
+      }
+    }
+
+    let edgeIdx = 0;
+    for (const entry of tilePairs.values()) {
+      const bend = (edgeIdx++ % 2 === 0 ? 1 : -1) * (entry.isViolation ? 1.15 : 0.75);
+      const bidirectional = !entry.isViolation && entry.forward && entry.backward;
+      const { path, head, head2 } = drawArchEdgePath(
+        edgesLayer,
+        entry.a.cx,
+        entry.a.cy,
+        entry.b.cx,
+        entry.b.cy,
+        entry.isViolation ? "violation" : "normal",
+        bend,
+        bidirectional,
+        entry.weight,
+      );
       edgeItems.push({
         path,
         head,
-        isViolation,
-        violationId: v?.id ?? null,
-        fromIds: new Set(a.memberIds),
-        toIds: new Set(b.memberIds),
+        head2,
+        isViolation: entry.isViolation,
+        violationId: entry.violationId,
+        fromIds: new Set(entry.a.memberIds),
+        toIds: new Set(entry.b.memberIds),
       });
-    });
+    }
 
     archState = {
       report,
@@ -2339,11 +2456,7 @@
       item.g.addEventListener("dblclick", (ev) => {
         ev.stopPropagation();
         if (item.tile.kind !== "module") return;
-        if (inspectOn) {
-          vscode.postMessage({ type: "inspect", language: item.tile.mod.language, role: "module", id: item.tile.mod.id });
-        } else {
-          vscode.postMessage({ type: "focus", module: item.tile.mod.id });
-        }
+        vscode.postMessage({ type: "focus", module: item.tile.mod.id });
       });
     }
 
@@ -2390,6 +2503,17 @@
         askOverviewBtn.title = S.askAiTip;
         askOverviewBtn.addEventListener("click", () => vscode.postMessage({ type: "archAskAi" }));
       }
+    }
+
+    if (report.classifiedModules === 0 || report.totalModules <= 3) {
+      const hintBox = sidePanel.appendChild(document.createElement("div"));
+      hintBox.className = "arch-hint-box";
+      const hintText = hintBox.appendChild(document.createElement("div"));
+      hintText.textContent = S.archSmallHint;
+      const switchBtn = hintBox.appendChild(document.createElement("button"));
+      switchBtn.type = "button";
+      switchBtn.textContent = S.archSwitchToGraph;
+      switchBtn.addEventListener("click", () => vscode.postMessage({ type: "viewMode", mode: "graph" }));
     }
 
     if (!report.violations.length) {
@@ -2491,6 +2615,533 @@
     updateArchHighlight();
   }
 
+  // --- Type Architecture View (colored zones for types inside a module or a pair) ---
+  const TYPE_ROLE_COLORS = {
+    entrypoints: "#3b8eea",
+    contracts: "#2bb39a",
+    core: "#8175e8",
+    data: "#e6a23c",
+    utilities: "#85b83b",
+    external: "#7c8b9e",
+  };
+
+  function typeRoleColor(role) {
+    return TYPE_ROLE_COLORS[role] ?? "#7c8b9e";
+  }
+
+  function typeZoneLabel(zone) {
+    if (zone.label) return zone.label;
+    return S?.typeRoles?.[zone.id] ?? zone.id;
+  }
+
+  function buildTypeZoneTiles(zone, activeHighlightFile) {
+    const items = zone.items;
+    if (items.length <= 16) {
+      return items.map((it) => ({ kind: "type", id: it.id, label: it.name, item: it, memberIds: [it.id] }));
+    }
+    const byFile = new Map();
+    for (const it of items) {
+      const f = it.file || "";
+      let list = byFile.get(f);
+      if (!list) byFile.set(f, (list = []));
+      list.push(it);
+    }
+    const tiles = [];
+    for (const [filePath, list] of byFile.entries()) {
+      const key = `${zone.id}:${filePath}`;
+      const containsHighlight = Boolean(activeHighlightFile && list.some((it) => it.file === activeHighlightFile));
+      if (filePath && list.length >= 3 && !typeArchExpandedFiles.has(key) && !containsHighlight) {
+        const shortName = filePath.split("/").slice(-1)[0];
+        tiles.push({
+          kind: "file",
+          id: `file:${key}`,
+          fileKey: key,
+          label: fmt(S.typeArchFileChip, shortName, list.length),
+          memberIds: list.map((it) => it.id),
+          items: list,
+        });
+      } else {
+        for (const it of list) tiles.push({ kind: "type", id: it.id, label: it.name, item: it, memberIds: [it.id] });
+      }
+    }
+    return tiles;
+  }
+
+  function describeTypeArchItem(report, item) {
+    relations.replaceChildren();
+    const head = relations.appendChild(document.createElement("div"));
+    head.className = "rel-head";
+    const heading = head.appendChild(document.createElement("b"));
+    heading.textContent = `${item.name} (${item.kindLabel})`;
+
+    const actions = head.appendChild(document.createElement("span"));
+    actions.className = "rel-actions";
+
+    if (item.isPeer) {
+      const pairBtn = actions.appendChild(document.createElement("button"));
+      pairBtn.className = "rel-btn";
+      pairBtn.type = "button";
+      pairBtn.textContent = fmt(S.typeArchOpenPeer, report.moduleName, item.name);
+      pairBtn.addEventListener("click", () => vscode.postMessage({ type: "focus", module: report.module, peer: item.id }));
+    } else if (item.file) {
+      const codeBtn = actions.appendChild(document.createElement("button"));
+      codeBtn.className = "rel-btn";
+      codeBtn.type = "button";
+      codeBtn.textContent = item.line ? `${S.archOpenCode} :${item.line}` : S.archOpenCode;
+      codeBtn.title = item.line ? `${item.file}:${item.line}` : item.file;
+      codeBtn.addEventListener("click", () => vscode.postMessage({ type: "open", language: item.language, file: item.file, line: item.line ?? 1 }));
+    }
+
+    if (S.copyAi) {
+      const copyBtn = actions.appendChild(document.createElement("button"));
+      copyBtn.className = "rel-btn";
+      copyBtn.type = "button";
+      copyBtn.textContent = S.copyAi;
+      copyBtn.title = S.copyAiTip;
+      copyBtn.addEventListener("click", () => vscode.postMessage({
+        type: "copyAi",
+        node: { id: item.id, label: item.name, language: item.language, role: item.isPeer ? "module" : "type", file: item.file, line: item.line },
+      }));
+    }
+    if (S.askAi) {
+      const askBtn = actions.appendChild(document.createElement("button"));
+      askBtn.className = "rel-btn";
+      askBtn.type = "button";
+      askBtn.textContent = S.askAi;
+      askBtn.title = S.askAiTip;
+      askBtn.addEventListener("click", () => vscode.postMessage({
+        type: "askAi",
+        node: { id: item.id, label: item.name, language: item.language, role: item.isPeer ? "module" : "type", file: item.file, line: item.line },
+      }));
+    }
+
+    const meta = relations.appendChild(document.createElement("div"));
+    meta.className = "hint";
+    const roleLabel = S?.typeRoles?.[item.role] ?? item.role;
+    const metricParts = [];
+    if (item.metrics?.wmc !== undefined) metricParts.push(`WMC ${item.metrics.wmc}`);
+    if (item.metrics?.cbo !== undefined) metricParts.push(`CBO ${item.metrics.cbo}`);
+    if (item.metrics?.lcom4 !== undefined) metricParts.push(`LCOM4 ${item.metrics.lcom4}`);
+    if (item.metrics?.dit !== undefined) metricParts.push(`DIT ${item.metrics.dit}`);
+    meta.textContent = [roleLabel, item.file, metricParts.join(" · ")].filter(Boolean).join(" · ");
+
+    const itemById = new Map(report.items.map((x) => [x.id, x]));
+    const nameOf = (id) => itemById.get(id)?.name ?? id;
+    const outLinks = [];
+    const inLinks = [];
+    for (const e of report.edges) {
+      const kindsText = e.kinds.map((k) => kindOf(k).name).join(", ");
+      const viaText = e.via?.length ? ` (${e.via.slice(0, 2).join(", ")}${e.via.length > 2 ? ` +${e.via.length - 2}` : ""})` : "";
+      if (e.from === item.id) {
+        outLinks.push(`${nameOf(e.to)} [${kindsText}]${viaText}${e.cycle ? " ⚠" : ""}`);
+        if (e.bidirectional) inLinks.push(`${nameOf(e.to)} [${kindsText}]${viaText}${e.cycle ? " ⚠" : ""}`);
+      } else if (e.to === item.id) {
+        inLinks.push(`${nameOf(e.from)} [${kindsText}]${viaText}${e.cycle ? " ⚠" : ""}`);
+        if (e.bidirectional) outLinks.push(`${nameOf(e.from)} [${kindsText}]${viaText}${e.cycle ? " ⚠" : ""}`);
+      }
+    }
+
+    if (outLinks.length) {
+      const line = relations.appendChild(document.createElement("div"));
+      const verb = line.appendChild(document.createElement("span"));
+      verb.className = "verb";
+      verb.textContent = `${fmt(S.typeArchOutgoing, outLinks.length)}: `;
+      line.appendChild(document.createTextNode(outLinks.join(", ")));
+    }
+    if (inLinks.length) {
+      const line = relations.appendChild(document.createElement("div"));
+      const verb = line.appendChild(document.createElement("span"));
+      verb.className = "verb";
+      verb.textContent = `${fmt(S.typeArchIncoming, inLinks.length)}: `;
+      line.appendChild(document.createTextNode(inLinks.join(", ")));
+    }
+    if (!outLinks.length && !inLinks.length) {
+      const none = relations.appendChild(document.createElement("div"));
+      none.className = "hint";
+      none.textContent = S.noLinks;
+    }
+
+    const hint = relations.appendChild(document.createElement("div"));
+    hint.className = "hint";
+    hint.textContent = inspectOn ? `${S.typeArchHint} ${S.inspectHint}` : S.typeArchHint;
+  }
+
+  function updateTypeArchHighlight() {
+    if (!typeArchState) return;
+    const { tileItems, edgeItems, selectedItemId, hoveredItemId } = typeArchState;
+    const activeId = hoveredItemId ?? selectedItemId;
+    const q = searchQuery.toLowerCase();
+
+    const connected = new Set();
+    if (activeId) {
+      connected.add(activeId);
+      for (const e of edgeItems) {
+        if (e.fromIds.has(activeId) || e.toIds.has(activeId)) {
+          for (const id of e.fromIds) connected.add(id);
+          for (const id of e.toIds) connected.add(id);
+        }
+      }
+    }
+
+    for (const t of tileItems) {
+      const matchesSearch = !q || t.label.toLowerCase().includes(q) || t.memberIds.some((id) => id.toLowerCase().includes(q));
+      const isSelected = Boolean(selectedItemId && t.memberIds.includes(selectedItemId));
+      const inFocus = connected.size ? t.memberIds.some((id) => connected.has(id)) : true;
+      t.g.classList.toggle("selected", isSelected);
+      t.g.classList.toggle("arch-dim", (q && !matchesSearch) || (connected.size > 0 && !inFocus));
+    }
+
+    for (const e of edgeItems) {
+      const touchesActive = Boolean(activeId && (e.fromIds.has(activeId) || e.toIds.has(activeId)));
+      if (e.isCycle) {
+        e.path.style.display = "";
+        e.head.style.display = "";
+        if (e.head2) e.head2.style.display = "";
+        e.path.classList.toggle("hl", touchesActive);
+        e.path.classList.toggle("arch-dim", Boolean(activeId && !touchesActive));
+        e.head.classList.toggle("arch-dim", Boolean(activeId && !touchesActive));
+        if (e.head2) e.head2.classList.toggle("arch-dim", Boolean(activeId && !touchesActive));
+      } else {
+        const visible = archShowAllLinks || touchesActive;
+        e.path.style.display = visible ? "" : "none";
+        e.head.style.display = visible ? "" : "none";
+        if (e.head2) e.head2.style.display = visible ? "" : "none";
+        e.path.classList.toggle("near", touchesActive);
+        e.head.classList.toggle("near", touchesActive);
+        if (e.head2) e.head2.classList.toggle("near", touchesActive);
+        e.path.classList.toggle("arch-dim", Boolean(visible && activeId && !touchesActive));
+        e.head.classList.toggle("arch-dim", Boolean(visible && activeId && !touchesActive));
+        if (e.head2) e.head2.classList.toggle("arch-dim", Boolean(visible && activeId && !touchesActive));
+      }
+    }
+  }
+
+  function drawTypeArchitecture(report, activeHighlightFile) {
+    viewKind = "typeArchitecture";
+    scene = null;
+    dsmState = null;
+    archState = null;
+    revealedModuleId = null;
+    revealedFile = null;
+    highlightFile = activeHighlightFile ?? null;
+    spotlight = null;
+    svg.hidden = true;
+    svg.replaceChildren();
+    dsmContainer.hidden = true;
+    dsmContainer.replaceChildren();
+    archContainer.hidden = false;
+    archContainer.replaceChildren();
+    relations.replaceChildren();
+
+    const crumbLabel = report.peerName ? `${report.moduleName} ↔ ${report.peerName}` : report.moduleName;
+    syncToolbarNav("type", "type-arch", crumbLabel);
+    if (archPatternSelect) archPatternSelect.hidden = true;
+    if (typeGroupBySelect) {
+      typeGroupBySelect.hidden = Boolean(report.peer);
+      typeGroupBySelect.title = S.typeGroupByHint;
+      const opts = [...typeGroupBySelect.options];
+      for (const opt of opts) {
+        opt.textContent = opt.value === "file" ? S.typeGroupByFile : S.typeGroupByRole;
+      }
+      typeGroupBySelect.value = report.groupBy;
+    }
+    if (archLinksToggle) {
+      archLinksToggle.hidden = false;
+      archLinksToggle.title = S.archAllLinksHint;
+      archLinksToggle.lastChild.textContent = ` ${S.archAllLinks}`;
+      archAllLinksCheck.checked = archShowAllLinks;
+    }
+    if (displayMenu) {
+      displayMenu.hidden = true;
+      displayMenu.open = false;
+    }
+    if (egoSelect) egoSelect.hidden = true;
+    legend.replaceChildren();
+
+    info.textContent = fmt(S.typeArchSummary, crumbLabel, report.totalTypes, report.totalEdges, report.cycleCount);
+
+    if (!report.items.length) {
+      const empty = archContainer.appendChild(document.createElement("div"));
+      empty.className = "arch-canvas";
+      empty.textContent = S.typeArchNoData;
+      return;
+    }
+
+    const canvasWrap = archContainer.appendChild(document.createElement("div"));
+    canvasWrap.className = "arch-canvas";
+    const archSvg = element("svg", { class: "arch-svg" }, canvasWrap);
+
+    const zonesLayer = element("g", {}, archSvg);
+    const edgesLayer = element("g", {}, archSvg);
+    const tilesLayer = element("g", {}, archSvg);
+
+    const tileItems = [];
+    const itemToTile = new Map();
+
+    const registerTypeZone = (zone, x, y, w, h, rx, placed) => {
+      const color = typeRoleColor(zone.colorRole);
+      const isExternal = zone.id === "external";
+      element("rect", {
+        x, y, width: w, height: h, rx,
+        class: isExternal ? "arch-zone-bg unassigned" : "arch-zone-bg",
+        fill: color, stroke: color,
+      }, zonesLayer);
+      const zTitle = element("text", { x: x + 14, y: y + 20, class: "arch-zone-title", fill: color }, zonesLayer);
+      zTitle.textContent = typeZoneLabel(zone);
+      const zCount = element("text", { x: x + w - 14, y: y + 20, class: "arch-zone-count" }, zonesLayer);
+      zCount.textContent = String(zone.items.length);
+      const zonePrefix = `${zone.id}:`;
+      const hasExpanded = [...typeArchExpandedFiles].some((k) => k.startsWith(zonePrefix));
+      if (hasExpanded) {
+        const collapseBtn = element("text", { x: x + w - 42, y: y + 20, class: "arch-zone-collapse" }, zonesLayer);
+        collapseBtn.textContent = S.archCollapseZone;
+        collapseBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          for (const k of [...typeArchExpandedFiles]) if (k.startsWith(zonePrefix)) typeArchExpandedFiles.delete(k);
+          drawTypeArchitecture(report, activeHighlightFile);
+        });
+      }
+
+      for (const p of placed) {
+        const g = element("g", { class: "arch-tile" }, tilesLayer);
+        if (p.tile.kind === "file") g.classList.add("folder-chip");
+        const hasCycle = p.tile.kind === "type" && p.tile.item.inCycle;
+        const isFileMatch = Boolean(activeHighlightFile && p.tile.kind === "type" && p.tile.item.file === activeHighlightFile);
+        if (hasCycle) g.classList.add("has-violation");
+        if (isFileMatch) g.classList.add("file-match");
+        element("rect", { x: p.x, y: p.y, width: p.w, height: p.h, rx: 6 }, g);
+
+        let textOffset = 9;
+        if (p.tile.kind === "type") {
+          element("rect", {
+            x: p.x + 5,
+            y: p.y + 5,
+            width: 16,
+            height: 16,
+            rx: 4,
+            class: "tile-kind-bg",
+            style: `fill: ${color}`,
+          }, g);
+          const kText = element("text", {
+            x: p.x + 13,
+            y: p.y + 13,
+            "dominant-baseline": "central",
+            class: "tile-kind",
+          }, g);
+          kText.textContent = p.tile.item.kindShort;
+          textOffset = 26;
+        }
+
+        const maxChars = Math.max(7, Math.floor((p.w - textOffset - 10) / 6.7));
+        const text = p.tile.label.length > maxChars ? `${p.tile.label.slice(0, maxChars - 1)}…` : p.tile.label;
+        const lbl = element("text", { x: p.x + textOffset, y: p.y + p.h / 2 + 4 }, g);
+        lbl.textContent = text;
+
+        const tooltip = p.tile.kind === "type"
+          ? `${p.tile.item.name} (${p.tile.item.kindLabel})${p.tile.item.file ? `\n${p.tile.item.file}${p.tile.item.line ? `:${p.tile.item.line}` : ""}` : ""}`
+          : p.tile.label;
+        element("title", {}, g).textContent = tooltip;
+
+        const entry = { g, tile: p.tile, x: p.x, y: p.y, w: p.w, h: p.h, cx: p.x + p.w / 2, cy: p.y + p.h / 2, label: p.tile.label, memberIds: p.tile.memberIds };
+        tileItems.push(entry);
+        for (const id of p.tile.memberIds) itemToTile.set(id, entry);
+      }
+    };
+
+    const HEADER = 32;
+    const PAD = 12;
+    const W = 760;
+    let totalW = W + 40;
+    let totalH = 400;
+
+    if (report.peer && report.zones.length === 2) {
+      // Side-by-side pair of modules
+      const colW = 370;
+      const gap = 40;
+      const z0 = report.zones[0];
+      const z1 = report.zones[1];
+      const l0 = layoutTilesInBox(buildTypeZoneTiles(z0, activeHighlightFile), 20, 20, colW, HEADER, PAD);
+      const l1 = layoutTilesInBox(buildTypeZoneTiles(z1, activeHighlightFile), 20 + colW + gap, 20, colW, HEADER, PAD);
+      const h = Math.max(120, l0.height, l1.height);
+      registerTypeZone(z0, 20, 20, colW, h, 12, l0.placed);
+      registerTypeZone(z1, 20 + colW + gap, 20, colW, h, 12, l1.placed);
+      totalW = colW * 2 + gap + 40;
+      totalH = h + 40;
+    } else {
+      let y = 20;
+      for (const zone of report.zones) {
+        const lay = layoutTilesInBox(buildTypeZoneTiles(zone, activeHighlightFile), 20, y, W, HEADER, PAD);
+        const h = Math.max(70, lay.height);
+        registerTypeZone(zone, 20, y, W, h, 12, lay.placed);
+        y += h + 16;
+      }
+      totalH = y + 20;
+    }
+
+    archSvg.setAttribute("viewBox", `0 0 ${totalW} ${totalH}`);
+    archSvg.setAttribute("width", String(totalW));
+    archSvg.setAttribute("height", String(totalH));
+
+    // Draw edges (already deduplicated to <= 1 edge per unordered pair in buildTypeArchitecture,
+    // and deduplicated again across folded file chips).
+    const edgeItems = [];
+    const chipPairs = new Map();
+    for (const e of report.edges) {
+      const a = itemToTile.get(e.from);
+      const b = itemToTile.get(e.to);
+      if (!a || !b || a === b) continue;
+      const ordered = a.tile.id < b.tile.id;
+      const key = ordered ? `${a.tile.id}\u0000${b.tile.id}` : `${b.tile.id}\u0000${a.tile.id}`;
+      let entry = chipPairs.get(key);
+      if (!entry) {
+        entry = { a, b, bidirectional: e.bidirectional, isCycle: e.cycle, weight: e.weight ?? 1 };
+        chipPairs.set(key, entry);
+      } else {
+        if (entry.a !== a) entry.bidirectional = true;
+        entry.bidirectional ||= e.bidirectional;
+        entry.isCycle ||= e.cycle;
+        entry.weight += e.weight ?? 1;
+      }
+    }
+
+    let edgeIdx = 0;
+    for (const entry of chipPairs.values()) {
+      const bend = (edgeIdx++ % 2 === 0 ? 1 : -1) * (entry.isCycle ? 1.15 : 0.72);
+      const { path, head, head2 } = drawArchEdgePath(
+        edgesLayer,
+        entry.a.cx,
+        entry.a.cy,
+        entry.b.cx,
+        entry.b.cy,
+        entry.isCycle ? "violation" : "normal",
+        bend,
+        entry.bidirectional,
+        entry.weight,
+      );
+      edgeItems.push({
+        path,
+        head,
+        head2,
+        isCycle: entry.isCycle,
+        fromIds: new Set(entry.a.memberIds),
+        toIds: new Set(entry.b.memberIds),
+      });
+    }
+
+    typeArchState = {
+      report,
+      tileItems,
+      edgeItems,
+      selectedItemId: null,
+      hoveredItemId: null,
+    };
+
+    for (const item of tileItems) {
+      item.g.addEventListener("mouseenter", () => {
+        if (!typeArchState) return;
+        typeArchState.hoveredItemId = item.memberIds[0];
+        updateTypeArchHighlight();
+        if (item.tile.kind === "type") describeTypeArchItem(report, item.tile.item);
+      });
+      item.g.addEventListener("mouseleave", () => {
+        if (!typeArchState) return;
+        typeArchState.hoveredItemId = null;
+        updateTypeArchHighlight();
+      });
+      item.g.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (item.tile.kind === "file") {
+          typeArchExpandedFiles.add(item.tile.fileKey);
+          drawTypeArchitecture(report, activeHighlightFile);
+          return;
+        }
+        if (!typeArchState) return;
+        typeArchState.selectedItemId = item.tile.item.id;
+        updateTypeArchHighlight();
+        describeTypeArchItem(report, item.tile.item);
+      });
+      item.g.addEventListener("dblclick", (ev) => {
+        ev.stopPropagation();
+        if (item.tile.kind !== "type") return;
+        if (item.tile.item.isPeer) {
+          vscode.postMessage({ type: "focus", module: report.module, peer: item.tile.item.id });
+        } else if (inspectOn) {
+          vscode.postMessage({ type: "inspect", language: item.tile.item.language, role: "type", id: item.tile.item.id });
+        } else if (item.tile.item.file) {
+          vscode.postMessage({ type: "open", language: item.tile.item.language, file: item.tile.item.file, line: item.tile.item.line ?? 1 });
+        }
+      });
+    }
+
+    canvasWrap.addEventListener("click", () => {
+      if (!typeArchState) return;
+      typeArchState.selectedItemId = null;
+      relations.replaceChildren();
+      updateTypeArchHighlight();
+    });
+
+    // Right side panel: module summary + type cycles list
+    const sidePanel = archContainer.appendChild(document.createElement("aside"));
+    sidePanel.className = "arch-panel";
+
+    const pHead = sidePanel.appendChild(document.createElement("div"));
+    pHead.className = "arch-panel-head";
+    const pTitle = pHead.appendChild(document.createElement("div"));
+    pTitle.className = "arch-panel-title";
+    const titleSpan = pTitle.appendChild(document.createElement("span"));
+    titleSpan.textContent = crumbLabel;
+
+    const pMeta = pHead.appendChild(document.createElement("div"));
+    pMeta.className = "arch-panel-meta";
+    pMeta.textContent = fmt(S.typeArchSummary, S.viewTypeArchitecture, report.totalTypes, report.totalEdges, report.cycleCount);
+
+    if (activeHighlightFile) {
+      const matched = report.items.filter((it) => it.file === activeHighlightFile).length;
+      const banner = sidePanel.appendChild(document.createElement("div"));
+      banner.className = "arch-hint-box";
+      banner.textContent = matched > 0 ? fmt(S.fileTypesBanner, activeHighlightFile, matched) : fmt(S.fileTypesNone, activeHighlightFile);
+    }
+
+    const cycleEdges = report.edges.filter((e) => e.cycle);
+    if (!cycleEdges.length) {
+      const ok = sidePanel.appendChild(document.createElement("div"));
+      ok.className = "arch-ok";
+      ok.textContent = S.typeArchNoCycles;
+    } else {
+      const cHeading = sidePanel.appendChild(document.createElement("div"));
+      cHeading.style.fontWeight = "600";
+      cHeading.style.marginBottom = "8px";
+      cHeading.textContent = fmt(S.typeArchCyclesTitle, cycleEdges.length);
+
+      const cList = sidePanel.appendChild(document.createElement("div"));
+      cList.className = "arch-v-list";
+      const byId = new Map(report.items.map((x) => [x.id, x]));
+      for (const e of cycleEdges) {
+        const aItem = byId.get(e.from);
+        const bItem = byId.get(e.to);
+        const card = cList.appendChild(document.createElement("div"));
+        card.className = "arch-v-item";
+        const route = card.appendChild(document.createElement("div"));
+        route.className = "arch-v-route";
+        route.textContent = `${aItem?.name ?? e.from} ${e.bidirectional ? "↔" : "→"} ${bItem?.name ?? e.to}`;
+        const meta = card.appendChild(document.createElement("div"));
+        meta.className = "arch-v-meta";
+        meta.textContent = e.kinds.map((k) => kindOf(k).name).join(", ");
+        card.addEventListener("click", () => {
+          if (!typeArchState || !aItem) return;
+          typeArchState.selectedItemId = aItem.id;
+          updateTypeArchHighlight();
+          describeTypeArchItem(report, aItem);
+          const targetTile = itemToTile.get(aItem.id);
+          if (targetTile) targetTile.g.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+        });
+      }
+    }
+
+    archContainer.style.top = `${bar.getBoundingClientRect().bottom}px`;
+    updateTypeArchHighlight();
+  }
+
   function clearSelection() {
     if (selectedId === null && egoCenterId === null && revealedFile === null) return;
     revealedModuleId = null;
@@ -2525,17 +3176,35 @@
     if (!dragged && event.target === svg) clearSelection();
   });
 
-  buttons.forEach((b) => b.addEventListener("click", () => vscode.postMessage({ type: "level", level: b.dataset.level })));
+  if (backModulesBtn) {
+    backModulesBtn.addEventListener("click", () => vscode.postMessage({ type: "level", level: "module" }));
+  }
+  if (viewModeSelect) {
+    viewModeSelect.addEventListener("change", () => {
+      const val = viewModeSelect.value;
+      if (currentLevel === "type") {
+        vscode.postMessage({ type: "typeViewMode", mode: val });
+      } else {
+        vscode.postMessage({ type: "viewMode", mode: val });
+      }
+    });
+  }
+  if (typeGroupBySelect) {
+    typeGroupBySelect.addEventListener("change", () => {
+      vscode.postMessage({ type: "typeGroupBy", groupBy: typeGroupBySelect.value });
+    });
+  }
   dirButtons.forEach((b) => b.addEventListener("click", () => vscode.postMessage({ type: "direction", direction: b.dataset.dir })));
-  umlCheck.addEventListener("change", () => vscode.postMessage({ type: "uml", on: umlCheck.checked }));
   compactCheck.addEventListener("change", () => vscode.postMessage({ type: "compact", on: compactCheck.checked }));
   transitiveCheck.addEventListener("change", () => vscode.postMessage({ type: "transitive", on: transitiveCheck.checked }));
   hubsCheck.addEventListener("change", () => vscode.postMessage({ type: "hubs", on: hubsCheck.checked }));
-  egoButtons.forEach((b) => b.addEventListener("click", () => {
-    const mode = b.dataset.ego;
-    const center = egoCenterId ?? selectedId;
-    if (mode === "all" || center) requestEgo(center, mode);
-  }));
+  if (egoSelect) {
+    egoSelect.addEventListener("change", () => {
+      const mode = egoSelect.value;
+      const center = egoCenterId ?? selectedId;
+      if (mode === "all" || center) requestEgo(center, mode);
+    });
+  }
   foldButton.addEventListener("click", () => vscode.postMessage({ type: "fold" }));
   if (archPatternSelect) {
     archPatternSelect.addEventListener("change", () => vscode.postMessage({ type: "archPattern", pattern: archPatternSelect.value }));
@@ -2543,12 +3212,35 @@
   if (archAllLinksCheck) {
     archAllLinksCheck.addEventListener("change", () => {
       archShowAllLinks = archAllLinksCheck.checked;
-      updateArchHighlight();
+      if (viewKind === "typeArchitecture") updateTypeArchHighlight();
+      else updateArchHighlight();
     });
   }
+  document.addEventListener("click", (event) => {
+    if (displayMenu && displayMenu.open && !displayMenu.contains(event.target)) {
+      displayMenu.open = false;
+    }
+  });
   window.addEventListener("keydown", (event) => {
+    const inInput = document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT");
+    if (currentLevel === "type" && !inInput && ((event.altKey && event.key === "ArrowLeft") || event.key === "Backspace")) {
+      event.preventDefault();
+      vscode.postMessage({ type: "level", level: "module" });
+      return;
+    }
     if (event.key !== "Escape") return;
-    if (egoMode !== "all") {
+    if (displayMenu && displayMenu.open) {
+      displayMenu.open = false;
+    } else if (viewKind === "typeArchitecture" && typeArchState?.selectedItemId) {
+      typeArchState.selectedItemId = null;
+      relations.replaceChildren();
+      updateTypeArchHighlight();
+    } else if (viewKind === "architecture" && (archState?.selectedModId || archState?.activeViolationId)) {
+      archState.selectedModId = null;
+      archState.activeViolationId = null;
+      relations.replaceChildren();
+      updateArchHighlight();
+    } else if (egoMode !== "all") {
       requestEgo(null, "all");
     } else if (expanded.size) {
       expanded.clear();
@@ -2567,6 +3259,13 @@
       inspectOn = event.data.inspect === true;
       if (searchInput && S.searchPlaceholder) searchInput.placeholder = S.searchPlaceholder;
       drawArchitecture(event.data.report, event.data.reveal, event.data.revealFile);
+      return;
+    }
+    if (event.data.type === "typeArchitecture") {
+      S = event.data.strings;
+      inspectOn = event.data.inspect === true;
+      if (searchInput && S.searchPlaceholder) searchInput.placeholder = S.searchPlaceholder;
+      drawTypeArchitecture(event.data.report, event.data.highlightFile);
       return;
     }
     if (event.data.type === "dsm") {
@@ -2594,19 +3293,18 @@
     compactBox.lastChild.textContent = ` ${S.compact}`;
     transitiveBox.title = S.hideTransitiveHint;
     hubsBox.title = S.hideHubsHint;
-    egoGroup.title = S.egoHint;
-    egoButtons.forEach((b) => {
-      b.textContent = b.dataset.ego === "1" ? S.ego1 : b.dataset.ego === "2" ? S.ego2 : b.dataset.ego === "blast" ? S.egoBlast : S.egoAll;
-    });
+    if (egoSelect) {
+      egoSelect.title = S.egoSelectHint;
+      for (const opt of egoSelect.options) {
+        opt.textContent = opt.value === "1" ? S.ego1 : opt.value === "2" ? S.ego2 : opt.value === "blast" ? S.egoBlast : S.egoAll;
+      }
+    }
     foldButton.textContent = S.fold;
     foldButton.title = S.foldHint;
-    buttons.forEach((b) => (b.textContent = b.dataset.level === "type" ? S.types : S.modules));
     dirButtons.forEach((b) => {
       b.textContent = b.dataset.dir === "left-right" ? S.leftRight : S.topDown;
       b.title = b.dataset.dir === "left-right" ? S.leftRightHint : S.topDownHint;
     });
-    umlBox.title = S.umlHint;
-    umlBox.lastChild.textContent = ` ${S.uml}`;
     if (searchInput && S.searchPlaceholder) searchInput.placeholder = S.searchPlaceholder;
     draw(event.data.level, event.data.focus, event.data.graph, event.data.opened ?? 0, event.data.reveal, event.data.revealFile, event.data.highlightFile);
   });
@@ -2615,6 +3313,7 @@
       searchQuery = searchInput.value.trim();
       if (viewKind === "dsm") updateDsmSearch();
       else if (viewKind === "architecture") updateArchHighlight();
+      else if (viewKind === "typeArchitecture") updateTypeArchHighlight();
       else updateHighlight();
     });
     searchInput.addEventListener("keydown", (event) => {
@@ -2624,6 +3323,7 @@
         searchInput.blur();
         if (viewKind === "dsm") updateDsmSearch();
         else if (viewKind === "architecture") updateArchHighlight();
+        else if (viewKind === "typeArchitecture") updateTypeArchHighlight();
         else updateHighlight();
       } else if (event.key === "Enter" && searchQuery) {
         const q = searchQuery.toLowerCase();
@@ -2636,6 +3336,13 @@
             archState.selectedModId = found.id;
             updateArchHighlight();
             describeArchModule(archState.report, found);
+          }
+        } else if (viewKind === "typeArchitecture" && typeArchState) {
+          const found = typeArchState.report.items.find((it) => it.name.toLowerCase().includes(q) || it.id.toLowerCase().includes(q));
+          if (found) {
+            typeArchState.selectedItemId = found.id;
+            updateTypeArchHighlight();
+            describeTypeArchItem(typeArchState.report, found);
           }
         } else if (scene) {
           const found = scene.graph.nodes.find((n) => (n.label ?? "").toLowerCase().includes(q) || n.id.toLowerCase().includes(q));

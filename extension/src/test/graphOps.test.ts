@@ -215,7 +215,7 @@ test("resolveGraphView and isLargeGraph handle auto/graph/dsm modes and threshol
   assert.equal(resolveGraphViewMode("dsm"), "dsm");
   assert.equal(resolveGraphViewMode("graph"), "graph");
   assert.equal(resolveGraphViewMode("auto"), "auto");
-  assert.equal(resolveGraphViewMode("unknown"), "auto");
+  assert.equal(resolveGraphViewMode("unknown"), "architecture");
 
   assert.equal(resolveDsmThreshold(25), 25);
   assert.equal(resolveDsmThreshold(5), 40); // below minimum 10 falls back to default
