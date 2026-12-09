@@ -454,5 +454,10 @@
   "Row depends on column. Point at a cell or module for details; click a module for its types.": "Строка зависит от столбца. Наведите на ячейку или модуль для деталей; клик по модулю открывает его типы.",
   "depends on": "зависит от",
   "depended on by": "используется в",
-  "No module dependencies to show in the matrix.": "Нет модульных зависимостей для отображения в матрице."
+  "No module dependencies to show in the matrix.": "Нет модульных зависимостей для отображения в матрице.",
+  "From file: {0}": "Из файла: {0}",
+  "Types of this file": "Типы этого файла",
+  "Open this module's types and highlight types declared in {0}": "Открыть типы этого модуля и подсветить типы из файла {0}",
+  "Highlighted types from {0} ({1})": "Подсвечены типы из файла {0} ({1})",
+  "No types from {0} in this graph": "В этом графе нет типов из файла {0}"
 }

@@ -210,9 +210,10 @@ export function detectUtilityHubs(graph: Graph, minFanIn?: number): Set<string> 
 }
 
 /** Removes detected utility hubs from the graph while preserving them for hover/relations inspection. */
-export function filterUtilityHubs(graph: Graph, minFanIn?: number, keepId?: string): UtilityHubsResult {
+export function filterUtilityHubs(graph: Graph, minFanIn?: number, keepIds?: string | readonly string[]): UtilityHubsResult {
   const hubs = detectUtilityHubs(graph, minFanIn);
-  if (keepId) hubs.delete(keepId);
+  if (typeof keepIds === "string") hubs.delete(keepIds);
+  else if (keepIds) for (const id of keepIds) hubs.delete(id);
   if (!hubs.size) {
     return { graph, hubIds: [], hiddenNodes: [], hiddenEdges: [] };
   }

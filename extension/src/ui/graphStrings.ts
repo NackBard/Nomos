@@ -80,6 +80,11 @@ export function graphStrings(t: Translate) {
     dsmDependsOn: t.template("depends on"),
     dsmDependedBy: t.template("depended on by"),
     dsmNoData: t.template("No module dependencies to show in the matrix."),
+    fromFile: t.template("From file: {0}"),
+    typesOfFile: t.template("Types of this file"),
+    typesOfFileHint: t.template("Open this module's types and highlight types declared in {0}"),
+    fileTypesBanner: t.template("Highlighted types from {0} ({1})"),
+    fileTypesNone: t.template("No types from {0} in this graph"),
   };
 }
 

@@ -45,6 +45,8 @@ const compact = !process.argv.includes("--flat");
 const direction = option("direction") === "left-right" ? "left-right" : "top-down";
 const layerOpt = option("layer") ?? "";
 const reveal = option("reveal") ?? "";
+const revealFile = option("reveal-file") ?? "";
+const highlightFile = option("highlight-file") ?? "";
 const opened = (option("open") ?? "").split(",").filter(Boolean);
 const limit = option("limit") ? Number(option("limit")) : undefined;
 const dsmFlag = process.argv.includes("--dsm");
@@ -62,7 +64,8 @@ let hubCount = 0, hiddenNodes = [], hiddenEdges = [], hiddenTransitive = 0;
 if (!module) {
   hubCount = detectUtilityHubs(graph).size;
   if (hideHubs && hubCount > 0) {
-    const filtered = filterUtilityHubs(graph, undefined, egoCenter);
+    const keep = [egoCenter, reveal].filter(Boolean);
+    const filtered = filterUtilityHubs(graph, undefined, keep);
     graph = filtered.graph;
     hiddenNodes = filtered.hiddenNodes;
     hiddenEdges = filtered.hiddenEdges;
@@ -81,16 +84,16 @@ const level = module ? "type" : "module";
 
 // The VS Code theme variables the page uses, for the default dark and light themes.
 const theme = option("theme") === "light"
-  ? { fg: "#1f1f1f", bg: "#ffffff", desc: "#717171", err: "#e51400", btn: "#005fb8", btnFg: "#fff", btn2: "#e5e5e5", btn2Fg: "#3b3b3b" }
-  : { fg: "#cccccc", bg: "#1f1f1f", desc: "#9d9d9d", err: "#f85149", btn: "#0078d4", btnFg: "#fff", btn2: "#313131", btn2Fg: "#cccccc" };
-const variables = `:root{--vscode-foreground:${theme.fg};--vscode-editor-background:${theme.bg};--vscode-descriptionForeground:${theme.desc};--vscode-errorForeground:${theme.err};--vscode-button-background:${theme.btn};--vscode-button-foreground:${theme.btnFg};--vscode-button-secondaryBackground:${theme.btn2};--vscode-button-secondaryForeground:${theme.btn2Fg};--vscode-font-family:Segoe UI;--vscode-editor-font-family:Consolas}`;
+  ? { fg: "#1f1f1f", bg: "#ffffff", desc: "#717171", err: "#e51400", focus: "#005fb8", btn: "#005fb8", btnFg: "#fff", btn2: "#e5e5e5", btn2Fg: "#3b3b3b" }
+  : { fg: "#cccccc", bg: "#1f1f1f", desc: "#9d9d9d", err: "#f85149", focus: "#3794ff", btn: "#0078d4", btnFg: "#fff", btn2: "#313131", btn2Fg: "#cccccc" };
+const variables = `:root{--vscode-foreground:${theme.fg};--vscode-editor-background:${theme.bg};--vscode-descriptionForeground:${theme.desc};--vscode-errorForeground:${theme.err};--vscode-focusBorder:${theme.focus};--vscode-button-background:${theme.btn};--vscode-button-foreground:${theme.btnFg};--vscode-button-secondaryBackground:${theme.btn2};--vscode-button-secondaryForeground:${theme.btn2Fg};--vscode-font-family:Segoe UI;--vscode-editor-font-family:Consolas}`;
 
 // Stands in for the extension: answers the page's first request with the graph, then clicks the legend and hovers a node.
 const hide = (option("hide") ?? "").split(",").filter(Boolean);
 const hover = option("hover") ?? "";
 const payload = dsmFlag
-  ? { type: "dsm", dsm, reveal: reveal || undefined, inspect: true, strings }
-  : { type: "graph", level, focus: module ? { module, peer } : undefined, graph, uml, compact, direction, reveal: reveal || undefined, opened: opened.length, hideTransitive, hiddenTransitive, hideHubs, hubCount, hiddenNodes, hiddenEdges, egoCenter: egoCenter || undefined, egoMode, inspect: true, strings };
+  ? { type: "dsm", dsm, reveal: reveal || undefined, revealFile: revealFile || undefined, inspect: true, strings }
+  : { type: "graph", level, focus: module ? { module, peer } : undefined, graph, uml, compact, direction, reveal: reveal || undefined, revealFile: revealFile || undefined, highlightFile: highlightFile || undefined, opened: opened.length, hideTransitive, hiddenTransitive, hideHubs, hubCount, hiddenNodes, hiddenEdges, egoCenter: egoCenter || undefined, egoMode, inspect: true, strings };
 const host = `
 window.acquireVsCodeApi = () => ({ postMessage(message) {
   if (message.type === "level") setTimeout(() => window.postMessage(${JSON.stringify(payload)}, "*"), 0);

@@ -82,10 +82,10 @@ export function fileContext(runs: AnalysisRun[], relativeOf: (root: string) => s
   return undefined;
 }
 
-export interface RevealTarget { language?: string; module?: string; id?: string }
-export interface ResolvedModuleTarget { language: string; module: string; folder: string }
+export interface RevealTarget { language?: string; module?: string; id?: string; file?: string }
+export interface ResolvedModuleTarget { language: string; module: string; folder: string; file?: string }
 
-/** Resolves a graph reveal target (explicit module/entity id or the active file) to a module and its folder (Stage 22). */
+/** Resolves a graph reveal target (explicit module/entity id or the active file) to a module, its folder and optional source file (Stage 22, 32). */
 export function findModuleTarget(
   runs: AnalysisRun[],
   target?: RevealTarget,
@@ -96,11 +96,12 @@ export function findModuleTarget(
     const candidates = target?.language ? runs.filter((r) => r.language === target.language) : runs;
     for (const run of candidates) {
       const direct = run.facts.modules.find((m) => m.id === id);
-      if (direct) return { language: run.language, module: direct.id, folder: moduleFolder(direct.files) };
+      if (direct) return { language: run.language, module: direct.id, folder: moduleFolder(direct.files), ...(target?.file ? { file: target.file } : {}) };
       const entity = [...run.facts.types, ...run.facts.functions].find((e) => e.id === id);
       if (entity) {
         const mod = run.facts.modules.find((m) => m.id === entity.module);
-        if (mod) return { language: run.language, module: mod.id, folder: moduleFolder(mod.files) };
+        const file = target?.file ?? entity.location?.file;
+        if (mod) return { language: run.language, module: mod.id, folder: moduleFolder(mod.files), ...(file ? { file } : {}) };
       }
     }
     return undefined;
@@ -108,7 +109,7 @@ export function findModuleTarget(
   if (!relativeOf) return undefined;
   const ctx = fileContext(runs, relativeOf);
   if (!ctx?.module) return undefined;
-  return { language: ctx.run.language, module: ctx.module.id, folder: moduleFolder(ctx.module.files) };
+  return { language: ctx.run.language, module: ctx.module.id, folder: moduleFolder(ctx.module.files), file: ctx.file };
 }
 
 /** Metric names are the ids of spec/metrics.md in every language, like names in code. */

@@ -137,10 +137,14 @@ test("detectUtilityHubs and filterUtilityHubs hide high-fanIn leaf hubs and pres
   assert.equal(filtered.hiddenNodes.length, 1);
   assert.equal(filtered.hiddenEdges.length, 6);
 
-  // Keeping the focused node overrides hub hiding for that node.
+  // Keeping the focused or revealed node(s) overrides hub hiding for those nodes.
   const kept = filterUtilityHubs(graph, 4, "Logger");
   assert.equal(kept.hubIds.length, 0);
   assert.equal(kept.graph.nodes.length, nodes.length);
+
+  const keptList = filterUtilityHubs(graph, 4, ["App", "Logger"]);
+  assert.equal(keptList.hubIds.length, 0);
+  assert.equal(keptList.graph.nodes.length, nodes.length);
 });
 
 test("extractEgoGraph supports 1-hop, 2-hop and blast radius modes", () => {

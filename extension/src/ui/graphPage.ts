@@ -47,12 +47,22 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .hit.open { cursor: pointer; }
   .node { cursor: pointer; stroke: var(--vscode-editor-background); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .24)); transition: opacity .15s ease; }
   .node.cycle { stroke: var(--vscode-errorForeground); }
-  .node.selected { stroke: var(--vscode-focusBorder, var(--vscode-foreground)); }
+  .node.selected { stroke: var(--vscode-focusBorder, #3b8eea); filter: drop-shadow(0 0 8px color-mix(in srgb, var(--vscode-focusBorder, #3b8eea) 65%, transparent)); }
+  .node.file-match { stroke: var(--vscode-focusBorder, #3b8eea); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--vscode-focusBorder, #3b8eea) 55%, transparent)); }
   .node.peer { fill: var(--vscode-descriptionForeground); }
   .entry-ring { fill: none; stroke-opacity: .8; pointer-events: none; vector-effect: non-scaling-stroke; transition: opacity .15s ease; }
+  .reveal-ring { fill: none; stroke: var(--vscode-focusBorder, #3b8eea); stroke-opacity: .95; pointer-events: none; vector-effect: non-scaling-stroke; }
+  .reveal-beacon { fill: none; stroke: var(--vscode-focusBorder, #3b8eea); stroke-opacity: 0; pointer-events: none; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; }
+  .reveal-beacon.pulse { animation: nomos-pulse 1.1s ease-out 3; }
+  @keyframes nomos-pulse {
+    0% { stroke-opacity: .88; transform: scale(1); }
+    100% { stroke-opacity: 0; transform: scale(2.15); }
+  }
   text.peer { font-weight: 600; }
+  text.selected-label { font-weight: 700; }
   text { fill: var(--vscode-foreground); text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 3.5px; stroke-linejoin: round; transition: opacity .15s ease; }
   .dim { opacity: .12; }
+  .neighbor { opacity: .72; }
   /* Edges skipping more than one level stay quiet until a connected node or level is focused (D-070). */
   .skip { opacity: .22; }
   .dense .skip { opacity: .08; }
@@ -71,7 +81,7 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .busy text.via { display: none; }
   .busy text.via.near { display: block; }
   .quiet text { display: none; }
-  .quiet text.near { display: block; }
+  .quiet text.near, .quiet text.selected-label { display: block; }
   #legend { display: flex; gap: 8px; flex-wrap: wrap; }
   #legend span { display: flex; gap: 4px; align-items: center; }
   #legend i { width: 10px; height: 10px; border-radius: 50%; }
@@ -92,6 +102,9 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   #relations .rel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
   #relations .rel-actions { display: inline-flex; gap: 4px; flex-shrink: 0; }
   #relations .rel-btn { padding: 2px 7px; font-size: 11px; border-radius: 5px; }
+  #relations .rel-file { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 6px; padding: 4px 8px; border-radius: 6px; font-size: 11px;
+    background: color-mix(in srgb, var(--vscode-focusBorder, #3b8eea) 14%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-focusBorder, #3b8eea) 36%, transparent); }
+  #relations .rel-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #relations b { display: block; word-break: break-word; }
   #relations .verb { color: var(--vscode-descriptionForeground); }
   #relations .hint { color: var(--vscode-descriptionForeground); }
@@ -119,7 +132,9 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .dsm-hl { outline: 1.5px solid var(--vscode-focusBorder, var(--vscode-foreground)); outline-offset: -1px; }
   .dsm-cross { background-color: color-mix(in srgb, var(--vscode-foreground) 10%, transparent); }
   .dsm-row.dsm-cross, .dsm-col.dsm-cross { background: color-mix(in srgb, var(--vscode-foreground) 12%, var(--vscode-editor-background)); }
-  .dsm-row.dsm-selected, .dsm-col.dsm-selected { background: color-mix(in srgb, var(--vscode-button-background) 28%, var(--vscode-editor-background)); }
+  .dsm-row.dsm-selected, .dsm-col.dsm-selected { background: color-mix(in srgb, var(--vscode-focusBorder, var(--vscode-button-background)) 28%, var(--vscode-editor-background)); box-shadow: inset 0 0 0 1.5px var(--vscode-focusBorder, var(--vscode-button-background)); }
+  .dsm-cell.dsm-selected-line { outline: 1px solid color-mix(in srgb, var(--vscode-focusBorder, var(--vscode-button-background)) 32%, transparent); outline-offset: -1px; }
+  .dsm-cell.dsm-selected-line:not(.fwd):not(.fwd-med):not(.fwd-hi):not(.back):not(.back-hi) { background-color: color-mix(in srgb, var(--vscode-focusBorder, var(--vscode-button-background)) 14%, var(--vscode-editor-background)); }
   .dsm-dim { opacity: .22; }
   #legend i.dsm-fwd { border-radius: 3px; background: color-mix(in srgb, #2b8eea 55%, var(--vscode-editor-background)); }
   #legend i.dsm-back { border-radius: 3px; background: color-mix(in srgb, var(--vscode-errorForeground) 65%, var(--vscode-editor-background)); }
@@ -139,6 +154,7 @@ export function graphPage(nonce: string, script: string, strings: GraphStrings, 
   .class { cursor: pointer; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .2)); transition: opacity .15s ease; }
   .class .box { fill: var(--vscode-editor-background); stroke-width: 1.5; }
   .class.cycle .box { stroke: var(--vscode-errorForeground); stroke-width: 3; }
+  .class.file-match .box { stroke: var(--vscode-focusBorder, #3b8eea); stroke-width: 2.8; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--vscode-focusBorder, #3b8eea) 50%, transparent)); }
   .class .band { fill-opacity: .28; stroke: none; }
   .class .separator { fill: none; stroke-width: 1; }
   .class .row { fill: transparent; stroke: none; }

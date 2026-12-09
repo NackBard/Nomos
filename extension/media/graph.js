@@ -41,6 +41,10 @@
   let levelRange = null;
   let hoveredId = null;
   let selectedId = null;
+  let revealedModuleId = null;
+  let revealedFile = null;
+  let highlightFile = null;
+  let spotlight = null;
   let bandItems = [];
   let layerButtons = [];
   // Kinds of links switched off in the legend; kept across redraws.
@@ -550,7 +554,8 @@
       node.r = r;
       circle.setAttribute("d", shapePath(node.shape, node.x, node.y, r));
       circle.setAttribute("data-r", r);
-      circle.setAttribute("stroke-width", (node.cycle || node.id === selectedId ? 3 : 1) * size);
+      const emphasized = node.cycle || node.id === selectedId || Boolean(highlightFile && node.file === highlightFile);
+      circle.setAttribute("stroke-width", (emphasized ? 3 : 1) * size);
       if (ring) {
         ring.setAttribute("d", shapePath(node.shape, node.x, node.y, r + 3.5 * size));
         ring.setAttribute("stroke-width", 1.5 * size);
@@ -560,6 +565,15 @@
       label.setAttribute("x", node.x);
       label.setAttribute("y", node.y + r + font);
       label.setAttribute("font-size", font);
+    }
+    if (spotlight?.node) {
+      const n = spotlight.node;
+      const r = (n.r ?? LARGEST) + 5 * size;
+      const pathD = shapePath(n.shape, n.x, n.y, r);
+      spotlight.ring.setAttribute("d", pathD);
+      spotlight.ring.setAttribute("stroke-width", 2.2 * size);
+      spotlight.beacon.setAttribute("d", pathD);
+      spotlight.beacon.setAttribute("stroke-width", 2.5 * size);
     }
     for (const item of bandItems) {
       if (item.label) item.label.setAttribute("font-size", Math.min(11 * size, 16));
@@ -670,6 +684,9 @@
         askBtn.title = S.askAiTip || "";
         askBtn.addEventListener("click", () => vscode.postMessage({ type: "askAi", node: payload }));
       }
+    }
+    if (revealedFile && node.id === revealedModuleId && node.role === "module") {
+      appendFileBanner(relations, node.id, revealedFile);
     }
     if (!lines.length) {
       const none = relations.appendChild(document.createElement("div"));
@@ -938,14 +955,51 @@
     return { at, ux: direction.x, uy: direction.y };
   }
 
+  function appendFileBanner(container, moduleId, file) {
+    const banner = container.appendChild(document.createElement("div"));
+    banner.className = "rel-file";
+    const label = banner.appendChild(document.createElement("span"));
+    label.textContent = fmt(S.fromFile, file);
+    label.title = file;
+    if (S.typesOfFile) {
+      const btn = banner.appendChild(document.createElement("button"));
+      btn.type = "button";
+      btn.className = "rel-btn";
+      btn.textContent = S.typesOfFile;
+      btn.title = fmt(S.typesOfFileHint, file);
+      btn.addEventListener("click", () => vscode.postMessage({ type: "focusFile", module: moduleId, file }));
+    }
+  }
+
+  function setSelected(node, pulse = false) {
+    selectedId = node ? node.id : null;
+    for (const m of marks) {
+      const active = Boolean(node && m.node.id === node.id);
+      m.circle.classList.toggle("selected", active);
+      m.label.classList.toggle("selected-label", active || Boolean(highlightFile && m.node.file === highlightFile));
+    }
+    if (spotlight) {
+      spotlight.ring.remove();
+      spotlight.beacon.remove();
+      spotlight = null;
+    }
+    if (node && !node.box && root) {
+      const ring = element("path", { class: "reveal-ring" }, root);
+      const beacon = element("path", { class: pulse ? "reveal-beacon pulse" : "reveal-beacon" }, root);
+      spotlight = { ring, beacon, node };
+    }
+  }
+
   function updateHighlight() {
     const items = everything();
     const activeId = hoveredId ?? selectedId;
     if (activeId !== null) {
       for (const item of items) {
         const near = item.ids.has(activeId);
+        const isNeighbor = Boolean(item.ownId && near && item.ownId !== activeId);
         item.element.classList.toggle("dim", !near);
         item.element.classList.toggle("near", near);
+        item.element.classList.toggle("neighbor", isNeighbor);
       }
       return;
     }
@@ -957,6 +1011,7 @@
         for (const id of matched) if (item.ids.has(id)) { near = true; break; }
         item.element.classList.toggle("dim", !near);
         item.element.classList.toggle("near", near);
+        item.element.classList.remove("neighbor");
       }
       return;
     }
@@ -965,11 +1020,29 @@
         const near = item.layers ? item.layers.some((l) => inLevelRange(l)) : false;
         item.element.classList.toggle("dim", !near);
         item.element.classList.toggle("near", near);
+        item.element.classList.remove("neighbor");
       }
       return;
     }
+    if (highlightFile && focused && scene) {
+      const matched = new Set(scene.graph.nodes.filter((n) => n.file === highlightFile).map((n) => n.id));
+      if (matched.size) {
+        for (const item of items) {
+          const isSelf = Boolean(item.ownId && matched.has(item.ownId));
+          let near = isSelf;
+          if (!near) {
+            for (const id of matched) if (item.ids.has(id)) { near = true; break; }
+          }
+          const isNeighbor = Boolean(item.ownId && near && !isSelf);
+          item.element.classList.toggle("dim", !near);
+          item.element.classList.toggle("near", near);
+          item.element.classList.toggle("neighbor", isNeighbor);
+        }
+        return;
+      }
+    }
     for (const item of items) {
-      item.element.classList.remove("dim", "near");
+      item.element.classList.remove("dim", "near", "neighbor");
     }
   }
 
@@ -1217,12 +1290,16 @@
 
   const everything = () => [...nodeItems, ...linkItems];
 
-  function draw(level, focus, graph, opened, reveal) {
+  function draw(level, focus, graph, opened, reveal, revealFile, activeHighlightFile) {
     viewKind = "graph";
     dsmState = null;
     dsmContainer.hidden = true;
     dsmContainer.replaceChildren();
     svg.hidden = false;
+    revealedModuleId = reveal ?? null;
+    revealedFile = revealFile ?? null;
+    highlightFile = level === "type" ? (activeHighlightFile ?? null) : null;
+    spotlight = null;
     buttons.forEach((b) => {
       b.hidden = false;
       b.setAttribute("aria-pressed", String(b.dataset.level === level));
@@ -1297,22 +1374,25 @@
         : { type: "open", language: node.language, file: at?.file ?? node.file, line: at?.line ?? node.line }));
       if (node.box) {
         const box = drawClass(node, root, open);
+        if (highlightFile && node.file === highlightFile) box.classList.add("file-match");
         boxes.push(box);
-        nodeItems.push({ element: box, ids: neighbours, layers });
+        nodeItems.push({ element: box, ids: neighbours, layers, ownId: node.id });
         box.addEventListener("mouseenter", () => { hoveredId = node.id; updateHighlight(); describe(node, graph); });
         box.addEventListener("mouseleave", () => { hoveredId = null; updateHighlight(); });
         box.addEventListener("click", () => open());
         box.addEventListener("dblclick", () => inspect(node));
         continue;
       }
+      const isFileMatch = Boolean(highlightFile && node.file === highlightFile);
       const ring = node.entry ? element("path", { class: `entry-ring box-${layerIdx}` }, root) : null;
-      const circle = element("path", { class: `node ${color}${node.cycle ? " cycle" : ""}${node.role === "folder" ? " folder" : ""}` }, root);
+      const circle = element("path", { class: `node ${color}${node.cycle ? " cycle" : ""}${node.role === "folder" ? " folder" : ""}${isFileMatch ? " file-match" : ""}` }, root);
       element("title", {}, circle).textContent = (node.kind ? `${node.id} (${node.kind})` : node.id) + (node.entry ? ` · ${S.entryLegend}` : "") + (node.role === "folder" ? `\n${S.openFolder}` : "");
-      const label = element("text", peer ? { class: "peer" } : {}, root);
+      const labelCls = [peer ? "peer" : "", isFileMatch ? "selected-label" : ""].filter(Boolean).join(" ");
+      const label = element("text", labelCls ? { class: labelCls } : {}, root);
       label.textContent = node.label;
       marks.push({ node, circle, ring, label });
-      if (ring) nodeItems.push({ element: ring, ids: neighbours, layers });
-      nodeItems.push({ element: circle, ids: neighbours, layers }, { element: label, ids: neighbours, layers });
+      if (ring) nodeItems.push({ element: ring, ids: neighbours, layers, ownId: node.id });
+      nodeItems.push({ element: circle, ids: neighbours, layers, ownId: node.id }, { element: label, ids: neighbours, layers, ownId: node.id });
       circle.addEventListener("mouseenter", () => { hoveredId = node.id; updateHighlight(); describe(node, graph); });
       circle.addEventListener("mouseleave", () => { hoveredId = null; updateHighlight(); });
       circle.addEventListener("click", () => open());
@@ -1345,9 +1425,7 @@
     view.y = top + 12 + availH / 2 - view.k * (upper + lower) / 2;
     const revealed = reveal ? index.get(reveal) : (egoCenterId ? index.get(egoCenterId) : undefined);
     if (revealed) {
-      selectedId = revealed.id;
-      const mark = marks.find((m) => m.node.id === revealed.id);
-      if (mark) mark.circle.classList.add("selected");
+      setSelected(revealed, Boolean(reveal));
       if (reveal) {
         view.k = Math.min(1.2, Math.max(view.k, 0.9));
         view.x = box.width / 2 - view.k * revealed.x;
@@ -1355,6 +1433,23 @@
       }
       describe(revealed, graph);
       updateEgoUI();
+    } else if (highlightFile && focused) {
+      const matchedNodes = graph.nodes.filter((n) => n.file === highlightFile);
+      const banner = document.createElement("div");
+      banner.className = "rel-file";
+      const span = banner.appendChild(document.createElement("span"));
+      span.textContent = matchedNodes.length
+        ? fmt(S.fileTypesBanner, highlightFile, matchedNodes.length)
+        : fmt(S.fileTypesNone, highlightFile);
+      span.title = highlightFile;
+      relations.prepend(banner);
+      if (matchedNodes.length && graph.nodes.length > 15) {
+        const cx = matchedNodes.reduce((sum, n) => sum + n.x, 0) / matchedNodes.length;
+        const cy = matchedNodes.reduce((sum, n) => sum + n.y, 0) / matchedNodes.length;
+        view.k = Math.min(1.15, Math.max(view.k, 0.85));
+        view.x = box.width / 2 - view.k * cx;
+        view.y = top + 12 + availH / 2 - view.k * cy;
+      }
     }
     drawLinks();
   }
@@ -1386,6 +1481,9 @@
       askBtn.textContent = S.askAi;
       askBtn.title = S.askAiTip || "";
       askBtn.addEventListener("click", () => vscode.postMessage({ type: "askAi", node: payload }));
+    }
+    if (revealedFile && node.id === revealedModuleId) {
+      appendFileBanner(relations, node.id, revealedFile);
     }
     const outCells = dsm.cells.filter((c) => c.row === idx);
     const inCells = dsm.cells.filter((c) => c.col === idx);
@@ -1448,9 +1546,30 @@
     }
   }
 
-  function drawDsm(dsm, reveal) {
+  function selectDsmIndex(idx) {
+    if (!dsmState) return;
+    const { dsm, rowHeaders, colHeaders, cellGrid } = dsmState;
+    rowHeaders.forEach((h) => h.classList.remove("dsm-selected"));
+    colHeaders.forEach((h) => h.classList.remove("dsm-selected"));
+    for (const row of cellGrid) for (const td of row) td.classList.remove("dsm-selected-line");
+    if (idx < 0 || idx >= dsm.nodes.length) return;
+    rowHeaders[idx].classList.add("dsm-selected");
+    colHeaders[idx].classList.add("dsm-selected");
+    for (let i = 0; i < dsm.nodes.length; i++) {
+      cellGrid[idx][i].classList.add("dsm-selected-line");
+      cellGrid[i][idx].classList.add("dsm-selected-line");
+    }
+    rowHeaders[idx].scrollIntoView({ block: "center", inline: "center" });
+    describeDsmModule(dsm, idx);
+  }
+
+  function drawDsm(dsm, reveal, revealFile) {
     viewKind = "dsm";
     scene = null;
+    revealedModuleId = reveal ?? null;
+    revealedFile = revealFile ?? null;
+    highlightFile = null;
+    spotlight = null;
     svg.hidden = true;
     svg.replaceChildren();
     dsmContainer.hidden = false;
@@ -1590,20 +1709,16 @@
 
     if (reveal) {
       const idx = dsm.nodes.findIndex((n) => n.id === reveal);
-      if (idx >= 0) {
-        rowHeaders[idx].classList.add("dsm-selected");
-        colHeaders[idx].classList.add("dsm-selected");
-        rowHeaders[idx].scrollIntoView({ block: "center", inline: "center" });
-        describeDsmModule(dsm, idx);
-      }
+      if (idx >= 0) selectDsmIndex(idx);
     }
     if (searchQuery) updateDsmSearch();
   }
 
   function clearSelection() {
-    if (selectedId === null && egoCenterId === null) return;
-    selectedId = null;
-    for (const m of marks) m.circle.classList.remove("selected");
+    if (selectedId === null && egoCenterId === null && revealedFile === null) return;
+    revealedModuleId = null;
+    revealedFile = null;
+    setSelected(null, false);
     updateEgoUI();
     updateHighlight();
     apply();
@@ -1665,7 +1780,7 @@
       S = event.data.strings;
       inspectOn = event.data.inspect === true;
       if (searchInput && S.searchPlaceholder) searchInput.placeholder = S.searchPlaceholder;
-      drawDsm(event.data.dsm, event.data.reveal);
+      drawDsm(event.data.dsm, event.data.reveal, event.data.revealFile);
       return;
     }
     if (event.data.type !== "graph") return;
@@ -1700,7 +1815,7 @@
     umlBox.title = S.umlHint;
     umlBox.lastChild.textContent = ` ${S.uml}`;
     if (searchInput && S.searchPlaceholder) searchInput.placeholder = S.searchPlaceholder;
-    draw(event.data.level, event.data.focus, event.data.graph, event.data.opened ?? 0, event.data.reveal);
+    draw(event.data.level, event.data.focus, event.data.graph, event.data.opened ?? 0, event.data.reveal, event.data.revealFile, event.data.highlightFile);
   });
   if (searchInput) {
     searchInput.addEventListener("input", () => {
@@ -1719,19 +1834,11 @@
         const q = searchQuery.toLowerCase();
         if (viewKind === "dsm" && dsmState) {
           const idx = dsmState.dsm.nodes.findIndex((n) => n.label.toLowerCase().includes(q) || n.id.toLowerCase().includes(q));
-          if (idx >= 0) {
-            dsmState.rowHeaders.forEach((h) => h.classList.remove("dsm-selected"));
-            dsmState.colHeaders.forEach((h) => h.classList.remove("dsm-selected"));
-            dsmState.rowHeaders[idx].classList.add("dsm-selected");
-            dsmState.colHeaders[idx].classList.add("dsm-selected");
-            dsmState.rowHeaders[idx].scrollIntoView({ block: "center", inline: "center" });
-            describeDsmModule(dsmState.dsm, idx);
-          }
+          if (idx >= 0) selectDsmIndex(idx);
         } else if (scene) {
           const found = scene.graph.nodes.find((n) => (n.label ?? "").toLowerCase().includes(q) || n.id.toLowerCase().includes(q));
           if (found) {
-            selectedId = found.id;
-            for (const m of marks) m.circle.classList.toggle("selected", m.node.id === found.id);
+            setSelected(found, false);
             updateEgoUI();
             updateHighlight();
             describe(found, scene.graph);

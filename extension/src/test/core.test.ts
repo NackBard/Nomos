@@ -149,8 +149,9 @@ test("findModuleTarget resolves by module id, type id or active file with its fo
   };
   const run: AnalysisRun = { language: "toy", root: "/ws", facts: nestedFacts, findings: [], partial: false };
   assert.deepEqual(findModuleTarget([run], { module: "A" }), { language: "toy", module: "A", folder: "src/app" });
-  assert.deepEqual(findModuleTarget([run], { id: "B.Y" }), { language: "toy", module: "B", folder: "lib" });
-  assert.deepEqual(findModuleTarget([run], undefined, (root) => (root === "/ws" ? "src/app/a.toy" : undefined)), { language: "toy", module: "A", folder: "src/app" });
+  assert.deepEqual(findModuleTarget([run], { module: "A", file: "src/app/a.toy" }), { language: "toy", module: "A", folder: "src/app", file: "src/app/a.toy" });
+  assert.deepEqual(findModuleTarget([run], { id: "B.Y" }), { language: "toy", module: "B", folder: "lib", file: "b.toy" });
+  assert.deepEqual(findModuleTarget([run], undefined, (root) => (root === "/ws" ? "src/app/a.toy" : undefined)), { language: "toy", module: "A", folder: "src/app", file: "src/app/a.toy" });
   assert.equal(findModuleTarget([run], { module: "Missing" }), undefined);
 });
 

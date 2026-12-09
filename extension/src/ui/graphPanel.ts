@@ -44,8 +44,10 @@ let closed: string[] = [];
 /** Ego-graph focus state (Stage 29): keeps the focused node and depth across redraws on the same level. */
 let egoCenter: string | undefined;
 let egoMode: EgoMode = "all";
-/** One-shot module id to center and highlight on the module graph or DSM (Stage 22, 29). */
-let pendingReveal: string | undefined;
+/** One-shot module target (and optional source file) to center and highlight on the module graph or DSM (Stage 22, 29, 32). */
+let pendingReveal: { module: string; file?: string } | undefined;
+/** Source file whose types are highlighted on the type level after "Types of this file" (Stage 32). */
+let focusedFile: string | undefined;
 /** Session answer to the large-project DSM prompt in `auto` mode (Stage 29). */
 let sessionViewChoice: ResolvedGraphView | undefined;
 let promptInFlight = false;
@@ -125,12 +127,14 @@ async function send(): Promise<void> {
     if (view === "dsm") {
       panel.title = t("Nomos: Dependency Matrix (DSM)");
       const dsm = buildDsm(runs);
-      const reveal = pendingReveal;
+      const reveal = pendingReveal?.module;
+      const revealFile = pendingReveal?.file;
       pendingReveal = undefined;
       void panel.webview.postMessage({
         type: "dsm",
         dsm,
         reveal,
+        revealFile,
         inspect: inspector() !== undefined,
         strings: graphStrings(t),
       });
@@ -157,7 +161,8 @@ async function send(): Promise<void> {
     const detected = detectUtilityHubs(graph);
     hubCount = detected.size;
     if (hideHubs && hubCount > 0) {
-      const filtered = filterUtilityHubs(graph, undefined, egoCenter);
+      const keep = [egoCenter, pendingReveal?.module].filter((id): id is string => Boolean(id));
+      const filtered = filterUtilityHubs(graph, undefined, keep);
       graph = filtered.graph;
       hiddenNodes = filtered.hiddenNodes;
       hiddenEdges = filtered.hiddenEdges;
@@ -182,7 +187,9 @@ async function send(): Promise<void> {
     hiddenTransitive = reduced.hiddenCount;
   }
 
-  const reveal = level === "module" ? pendingReveal : undefined;
+  const reveal = level === "module" ? pendingReveal?.module : undefined;
+  const revealFile = level === "module" ? pendingReveal?.file : undefined;
+  const highlightFile = level === "type" ? focusedFile : undefined;
   pendingReveal = undefined;
   void panel.webview.postMessage({
     type: "graph",
@@ -193,6 +200,8 @@ async function send(): Promise<void> {
     compact,
     direction,
     reveal,
+    revealFile,
+    highlightFile,
     opened: opened.length + closed.length,
     hideTransitive,
     hiddenTransitive,
@@ -244,6 +253,7 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
     egoCenter = undefined;
     egoMode = "all";
     pendingReveal = undefined;
+    focusedFile = undefined;
     sessionViewChoice = undefined;
   });
   panel.onDidChangeViewState(() => {
@@ -314,11 +324,20 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
     } else if (message.type === "level") {
       level = message.level === "type" && focus ? "type" : "module";
       if (level === "type" && focus) focus = { module: focus.module };
+      if (level === "module") focusedFile = undefined;
       egoCenter = undefined;
       egoMode = "all";
       void send();
     } else if (message.type === "focus" && message.module) {
       focus = { module: message.module, peer: message.peer };
+      focusedFile = undefined;
+      level = "type";
+      egoCenter = undefined;
+      egoMode = "all";
+      void send();
+    } else if (message.type === "focusFile" && message.module && message.file) {
+      focus = { module: message.module };
+      focusedFile = message.file;
       level = "type";
       egoCenter = undefined;
       egoMode = "all";
@@ -332,16 +351,17 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
   });
 }
 
-/** Opens the module graph (or DSM), unfolds the target module's folder if needed, and centers + highlights the node (Stage 22, 29). */
-export function revealModuleInGraph(context: vscode.ExtensionContext, runs: () => AnalysisRun[], target: { module: string; folder: string }): void {
+/** Opens the module graph (or DSM), unfolds the target module's folder if needed, and centers + highlights the node (Stage 22, 29, 32). */
+export function revealModuleInGraph(context: vscode.ExtensionContext, runs: () => AnalysisRun[], target: { module: string; folder: string; file?: string }): void {
   if (target.folder) {
     closed = closed.filter((f) => f !== target.folder && !target.folder.startsWith(`${f}/`));
     if (!opened.includes(target.folder)) opened.push(target.folder);
   }
   level = "module";
+  focusedFile = undefined;
   egoCenter = undefined;
   egoMode = "all";
-  pendingReveal = target.module;
+  pendingReveal = { module: target.module, file: target.file };
   const existed = panel !== undefined;
   showGraph(context, runs, false);
   if (existed) void send();
