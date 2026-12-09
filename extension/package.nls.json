@@ -60,5 +60,9 @@
   "config.ai.architecture.scope": "What the architecture assistant looks at when the chat command does not say.",
   "config.ai.base": "Commit or branch to compare the changed code with. Empty: the merge base with the default branch.",
   "config.ai.contextCharacters": "Largest size of the context sent to the model, in characters. Functions that do not fit are named in the answer.",
-  "config.ai.modelFamily": "Model family for AI commands, for example gpt-4o or claude-sonnet-4. Empty: the first available model. In the chat the chosen model is used."
+  "config.ai.modelFamily": "Model family for AI commands, for example gpt-4o or claude-sonnet-4. Empty: the first available model. In the chat the chosen model is used.",
+  "config.ai.uiButtons": "When to show 'AI context' and 'Ask AI' buttons in Nomos panels and Quick Fixes.",
+  "config.ai.uiButtons.auto": "Show only when a VS Code chat model or known AI assistant extension is detected.",
+  "config.ai.uiButtons.always": "Always show AI context and Ask AI buttons.",
+  "config.ai.uiButtons.never": "Never show AI context and Ask AI buttons."
 }

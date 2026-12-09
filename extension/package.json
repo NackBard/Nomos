@@ -2,7 +2,7 @@
   "name": "nomos",
   "displayName": "Nomos",
   "description": "%description%",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "honestarchitector",
   "repository": {
     "type": "git",
@@ -475,6 +475,21 @@
           "type": "string",
           "default": "",
           "description": "%config.ai.modelFamily%"
+        },
+        "nomos.ai.uiButtons": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "%config.ai.uiButtons.auto%",
+            "%config.ai.uiButtons.always%",
+            "%config.ai.uiButtons.never%"
+          ],
+          "default": "auto",
+          "description": "%config.ai.uiButtons%"
         }
       }
     }

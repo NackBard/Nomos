@@ -14,16 +14,17 @@ Every result is a heuristic. Each finding states how confident it is and why it 
 
 | Extension | What it does |
 |---|---|
-| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | The unified core: interactive Inspector with smart onboarding and Git/confidence filters, Quick Fixes (`nomos-disable-next-line`), smart clickable CodeLens, de-cluttered directed dependency graph & opt-in **DSM matrix**, UML class diagrams, built-in Score dashboards (**Overview** & **Graph analytics**), one-click **AI context**, built-in chat participants (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) and embedded MCP server; works 100% offline without AI; English and Russian UI |
+| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | The unified core: interactive Inspector with smart onboarding and Git/confidence filters, Quick Fixes (`nomos-disable-next-line`), smart clickable CodeLens, **Architecture View** (6 patterns + `ARCH001` violation detection), de-cluttered directed dependency graph with file spotlight & opt-in **DSM matrix**, UML class diagrams, built-in Score dashboards (**Overview** & **Graph analytics**), auto-hiding AI buttons (`nomos.ai.uiButtons`), built-in chat participants (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) and embedded MCP server; works 100% offline without AI; English and Russian UI |
 | **Nomos: C#**, **Go**, **TypeScript and JavaScript**, **Python**, **Java**, **Kotlin**, **Ruby** | Language packs, one native analyzer per language with incremental caching and concurrency heuristics (`CON001–CON006`). The Inspector detects your workspace languages and offers missing packs in one click |
 
 <table>
 <tr>
+<td width="50%"><img src="docs/images/architecture-view.png" alt="Architecture View (Onion / Clean) in Nomos"><br><sub>Architecture View: Onion / Clean layers and direction deviations</sub></td>
 <td width="50%"><img src="docs/images/dsm-matrix.png" alt="Dependency Structure Matrix (DSM) in Nomos"><br><sub>Dependency Structure Matrix (DSM) for large projects</sub></td>
-<td width="50%"><img src="docs/images/score-system.png" alt="The system dashboard of Nomos Score"><br><sub>Nomos Score Overview: scores, key problems and jumps to code</sub></td>
 </tr>
 <tr>
-<td colspan="2" align="center"><img src="docs/images/class-diagram.png" alt="A class diagram of one module"><br><sub>UML class diagram of one module</sub></td>
+<td width="50%"><img src="docs/images/score-system.png" alt="The system dashboard of Nomos Score"><br><sub>Nomos Score Overview: scores, key problems and jumps to code</sub></td>
+<td width="50%"><img src="docs/images/class-diagram.png" alt="A class diagram of one module"><br><sub>UML class diagram of one module</sub></td>
 </tr>
 </table>
 

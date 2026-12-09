@@ -16,6 +16,7 @@ import { analyzeArchitecture, resolveArchitecturePattern, resolveLayerRules } fr
 import type { ArchitectureReport } from "../core/architecture";
 import type { ScoreProblemInput } from "../core/aiContext";
 import { askAiAboutArchitecture, askAiAboutScoreProblem, copyArchitectureAiContext, copyScoreProblemAiContext } from "../ui/aiBridge";
+import { aiButtonVisibility } from "../ui/aiAvailability";
 
 const PanelType = "nomos.scoreDashboard";
 
@@ -119,7 +120,13 @@ export class ScorePanel {
     if (!this.panel) return;
     this.stale = !this.panel.visible;
     if (this.stale) return;
-    const strings = scoreStrings(this.host.t);
+    const rawStrings = scoreStrings(this.host.t);
+    const ai = aiButtonVisibility();
+    const strings = {
+      ...rawStrings,
+      copyAi: ai.copyAi ? rawStrings.copyAi : "",
+      askAi: ai.askAi ? rawStrings.askAi : "",
+    };
     const analysis = this.analysisOf(this.runIndex);
     const previous = this.previousOf(this.runIndex);
     let data: SystemView | ModuleView | undefined;

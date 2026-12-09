@@ -1876,18 +1876,22 @@
     titleEl.textContent = mod.name;
     const actions = head.appendChild(document.createElement("div"));
     actions.className = "rel-actions";
-    const copyBtn = actions.appendChild(document.createElement("button"));
-    copyBtn.type = "button";
-    copyBtn.className = "rel-btn";
-    copyBtn.textContent = S.copyAi;
-    copyBtn.title = S.copyAiTip;
-    copyBtn.addEventListener("click", () => vscode.postMessage({ type: "copyAi", node: { id: mod.id, label: mod.name, language: mod.language, role: "module" } }));
-    const askBtn = actions.appendChild(document.createElement("button"));
-    askBtn.type = "button";
-    askBtn.className = "rel-btn";
-    askBtn.textContent = S.askAi;
-    askBtn.title = S.askAiTip;
-    askBtn.addEventListener("click", () => vscode.postMessage({ type: "askAi", node: { id: mod.id, label: mod.name, language: mod.language, role: "module" } }));
+    if (S.copyAi) {
+      const copyBtn = actions.appendChild(document.createElement("button"));
+      copyBtn.type = "button";
+      copyBtn.className = "rel-btn";
+      copyBtn.textContent = S.copyAi;
+      copyBtn.title = S.copyAiTip;
+      copyBtn.addEventListener("click", () => vscode.postMessage({ type: "copyAi", node: { id: mod.id, label: mod.name, language: mod.language, role: "module" } }));
+    }
+    if (S.askAi) {
+      const askBtn = actions.appendChild(document.createElement("button"));
+      askBtn.type = "button";
+      askBtn.className = "rel-btn";
+      askBtn.textContent = S.askAi;
+      askBtn.title = S.askAiTip;
+      askBtn.addEventListener("click", () => vscode.postMessage({ type: "askAi", node: { id: mod.id, label: mod.name, language: mod.language, role: "module" } }));
+    }
 
     if (revealedFile && mod.id === revealedModuleId) {
       appendFileBanner(relations, mod.id, revealedFile);
@@ -2369,18 +2373,24 @@
     pMeta.className = "arch-panel-meta";
     pMeta.textContent = fmt(S.archFitBadge, report.fitScore, report.coverage, report.compliance);
 
-    const pActions = pHead.appendChild(document.createElement("div"));
-    pActions.className = "arch-panel-actions";
-    const copyOverviewBtn = pActions.appendChild(document.createElement("button"));
-    copyOverviewBtn.type = "button";
-    copyOverviewBtn.textContent = S.copyAi;
-    copyOverviewBtn.title = S.copyAiTip;
-    copyOverviewBtn.addEventListener("click", () => vscode.postMessage({ type: "archCopyAi" }));
-    const askOverviewBtn = pActions.appendChild(document.createElement("button"));
-    askOverviewBtn.type = "button";
-    askOverviewBtn.textContent = S.askAi;
-    askOverviewBtn.title = S.askAiTip;
-    askOverviewBtn.addEventListener("click", () => vscode.postMessage({ type: "archAskAi" }));
+    if (S.copyAi || S.askAi) {
+      const pActions = pHead.appendChild(document.createElement("div"));
+      pActions.className = "arch-panel-actions";
+      if (S.copyAi) {
+        const copyOverviewBtn = pActions.appendChild(document.createElement("button"));
+        copyOverviewBtn.type = "button";
+        copyOverviewBtn.textContent = S.copyAi;
+        copyOverviewBtn.title = S.copyAiTip;
+        copyOverviewBtn.addEventListener("click", () => vscode.postMessage({ type: "archCopyAi" }));
+      }
+      if (S.askAi) {
+        const askOverviewBtn = pActions.appendChild(document.createElement("button"));
+        askOverviewBtn.type = "button";
+        askOverviewBtn.textContent = S.askAi;
+        askOverviewBtn.title = S.askAiTip;
+        askOverviewBtn.addEventListener("click", () => vscode.postMessage({ type: "archAskAi" }));
+      }
+    }
 
     if (!report.violations.length) {
       const ok = sidePanel.appendChild(document.createElement("div"));
@@ -2429,23 +2439,27 @@
           vscode.postMessage({ type: "focus", module: v.from, peer: v.to });
         });
 
-        const aiBtn = btns.appendChild(document.createElement("button"));
-        aiBtn.type = "button";
-        aiBtn.textContent = S.copyAi;
-        aiBtn.title = S.copyAiTip;
-        aiBtn.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          vscode.postMessage({ type: "archCopyAi", violationId: v.id });
-        });
+        if (S.copyAi) {
+          const aiBtn = btns.appendChild(document.createElement("button"));
+          aiBtn.type = "button";
+          aiBtn.textContent = S.copyAi;
+          aiBtn.title = S.copyAiTip;
+          aiBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            vscode.postMessage({ type: "archCopyAi", violationId: v.id });
+          });
+        }
 
-        const chatBtn = btns.appendChild(document.createElement("button"));
-        chatBtn.type = "button";
-        chatBtn.textContent = S.askAi;
-        chatBtn.title = S.askAiTip;
-        chatBtn.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          vscode.postMessage({ type: "archAskAi", violationId: v.id });
-        });
+        if (S.askAi) {
+          const chatBtn = btns.appendChild(document.createElement("button"));
+          chatBtn.type = "button";
+          chatBtn.textContent = S.askAi;
+          chatBtn.title = S.askAiTip;
+          chatBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            vscode.postMessage({ type: "archAskAi", violationId: v.id });
+          });
+        }
 
         card.addEventListener("mouseenter", () => {
           if (!archState) return;

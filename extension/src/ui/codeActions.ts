@@ -11,6 +11,7 @@ import * as vscode from "vscode";
 import type { AnalysisRun, Finding } from "../core/model";
 import type { Translate } from "../core/l10n";
 import { fileContext } from "../core/views";
+import { aiButtonVisibility } from "./aiAvailability";
 import { inferCommentSyntax, planDisableNextLine } from "../core/actions";
 import type { CommentSyntax } from "../core/actions";
 
@@ -150,30 +151,35 @@ export class NomosCodeActionProvider implements vscode.CodeActionProvider {
       }
 
       const matched = findMatchingFinding(allRuns, document.uri.fsPath, ruleId, diagnostic.range.start.line);
-      if (matched) {
-        const ask = new vscode.CodeAction(
-          t("Nomos: Ask AI about {0}", ruleId),
-          vscode.CodeActionKind.QuickFix,
-        );
-        ask.diagnostics = [diagnostic];
-        ask.command = {
-          command: "nomos.askAiFinding",
-          title: ask.title,
-          arguments: [matched],
-        };
-        actions.push(ask);
+      const ai = aiButtonVisibility();
+      if (matched && (ai.askAi || ai.copyAi)) {
+        if (ai.askAi) {
+          const ask = new vscode.CodeAction(
+            t("Nomos: Ask AI about {0}", ruleId),
+            vscode.CodeActionKind.QuickFix,
+          );
+          ask.diagnostics = [diagnostic];
+          ask.command = {
+            command: "nomos.askAiFinding",
+            title: ask.title,
+            arguments: [matched],
+          };
+          actions.push(ask);
+        }
 
-        const copy = new vscode.CodeAction(
-          t("Nomos: Copy AI context for {0}", ruleId),
-          vscode.CodeActionKind.QuickFix,
-        );
-        copy.diagnostics = [diagnostic];
-        copy.command = {
-          command: "nomos.copyAiFinding",
-          title: copy.title,
-          arguments: [matched],
-        };
-        actions.push(copy);
+        if (ai.copyAi) {
+          const copy = new vscode.CodeAction(
+            t("Nomos: Copy AI context for {0}", ruleId),
+            vscode.CodeActionKind.QuickFix,
+          );
+          copy.diagnostics = [diagnostic];
+          copy.command = {
+            command: "nomos.copyAiFinding",
+            title: copy.title,
+            arguments: [matched],
+          };
+          actions.push(copy);
+        }
       }
     }
 

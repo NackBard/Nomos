@@ -1,6 +1,17 @@
 # Changelog
 
-The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are released together with the core and carry the same version.
+The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are compatible with the core across patch releases; `0.3.1` updates the core extension only while all `0.3.0` language packs continue to work without reinstallation.
+
+## 0.3.1
+
+- **Architecture View & pattern analysis (D-076)**:
+  - New **Architecture view** mode (`nomos.graph.viewMode: "architecture"`) groups modules into visual architectural zones instead of a raw module graph, supporting 6 structural patterns: **Layered (N-tier)**, **Onion / Clean**, **Hexagonal (Ports & Adapters)**, **MVC / MVVM**, **Microkernel (Core + Plugins)**, and **Pipes & Filters (Pipeline)** — plus automatic pattern detection (`nomos.architecture.pattern: "auto"`) and custom glob/substring overrides (`nomos.architecture.layerRules`).
+  - Anti-spaghetti rendering: shows only pattern-deviating edges by default (with normal links on hover/click or via **Show all links**) and folds large zones by folder.
+  - Highlights direction violations (`upward`, `outward`, `cross-adapter`, `cross-plugin`, `back-edge`, `cycle`) in the Architecture View side panel with exact `file:line` jumps and `Types A ↔ B` drill-down, duplicates them in VS Code **Problems** (`ARCH001`, when confidence/coverage are high or pattern is chosen manually), and displays an **Architectural pattern** summary card in **Nomos Score**.
+- **File spotlight on `nomos.revealInGraph`**:
+  - Jumping from an editor file to the graph (`Nomos: Show on graph`) now visibly spotlights the target module in the Graph, DSM matrix, and Architecture View, shows a file banner with a one-click **Types of this file** button, and highlights the file's types inside the module type diagram.
+- **Auto-hiding AI buttons (`nomos.ai.uiButtons`)**:
+  - **AI context** and **Ask AI** buttons (in the Inspector, Graph, Architecture View, Score, and editor Quick Fixes) are now hidden automatically (`"auto"` by default) when no VS Code chat model (`vscode.lm`) or known AI assistant extension is connected, and update reactively when an AI provider is installed or removed. Configurable via `nomos.ai.uiButtons` (`auto` / `always` / `never`) and **Nomos: Settings**.
 
 ## 0.3.0
 

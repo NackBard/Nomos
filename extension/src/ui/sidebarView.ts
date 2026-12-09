@@ -7,6 +7,7 @@ import type { Locale, Translate } from "../core/l10n";
 import type { AnalysisRun, Finding } from "../core/model";
 import { confidenceText, fileContext, formatMetrics } from "../core/views";
 import { changes as gitChanges } from "../ai/core/git";
+import { aiButtonVisibility } from "./aiAvailability";
 
 const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -371,8 +372,8 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider {
         noFindings: t("No findings match the filter."),
         why: t("Why?"),
         hideWhy: t("Hide"),
-        copyAi: t("AI context"),
-        askAi: t("Ask AI"),
+        copyAi: aiButtonVisibility().copyAi ? t("AI context") : "",
+        askAi: aiButtonVisibility().askAi ? t("Ask AI") : "",
         copyAiTip: t("Copy compact structured context for any AI agent"),
         askAiTip: t("Open VS Code Chat with Nomos AI assistant"),
         added: t("+{0} new"),

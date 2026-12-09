@@ -525,5 +525,12 @@
   "medium confidence": "средняя уверенность",
   "{0} ({1}) · fit {2}% · coverage {3}% · compliance {4}%": "{0} ({1}) · совпадение {2}% · охват {3}% · соблюдение {4}%",
   "{0} · fit {1}% · {2} deviations": "{0} · совпадение {1}% · отклонений: {2}",
-  "{0}/ ({1})": "{0}/ ({1})"
+  "{0}/ ({1})": "{0}/ ({1})",
+  "AI buttons": "Кнопки ИИ",
+  "Always show": "Всегда показывать",
+  "Always show AI context and Ask AI buttons (for example, to paste context into external AI tools).": "Всегда показывать кнопки «Контекст для ИИ» и «В чат» (например, чтобы копировать контекст во внешние ИИ-инструменты).",
+  "Auto (when AI agent is connected)": "Авто (при подключённом ИИ-агенте)",
+  "Hide AI context and Ask AI buttons in panels and Quick Fixes.": "Скрывать кнопки «Контекст для ИИ» и «В чат» в панелях и меню Quick Fix.",
+  "Show AI context and Ask AI buttons only when a chat model or AI extension is detected.": "Показывать кнопки «Контекст для ИИ» и «В чат» только при обнаружении чат-модели или ИИ-расширения.",
+  "Show or hide AI context and Ask AI buttons in panels and Quick Fixes.": "Показывать или скрывать кнопки «Контекст для ИИ» и «В чат» в панелях и меню Quick Fix."
 }

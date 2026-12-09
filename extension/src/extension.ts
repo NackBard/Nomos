@@ -27,6 +27,7 @@ import { SidebarViewProvider } from "./ui/sidebarView";
 import type { SidebarFindingItem } from "./ui/sidebarView";
 import { NomosCodeActionProvider } from "./ui/codeActions";
 import { askAiAboutFinding, copyFindingAiContext } from "./ui/aiBridge";
+import { initAiAvailability } from "./ui/aiAvailability";
 import { ScorePanel } from "./score/panel";
 import type { ScoreInspectTarget } from "./score/panel";
 import { registerAi } from "./ai/register";
@@ -795,6 +796,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
 
   context.subscriptions.push(
     output, analyzedEvent, diagnostics, status, sidebarRegistration,
+    initAiAvailability(() => {
+      refreshSidebar();
+      refreshGraph();
+      scorePanel.refresh();
+    }),
     { dispose: () => { if (saveTimer) clearTimeout(saveTimer); } },
     vscode.window.registerTreeDataProvider("nomos.paradigms", paradigms),
     vscode.languages.registerCodeLensProvider({ scheme: "file" }, lenses),
@@ -863,6 +869,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
       }
       if (event.affectsConfiguration("nomos.architecture.pattern") || event.affectsConfiguration("nomos.architecture.layerRules")) {
         showDiagnostics();
+        refreshGraph();
+        scorePanel.refresh();
+      }
+      if (event.affectsConfiguration("nomos.ai.uiButtons")) {
+        refreshSidebar();
         refreshGraph();
         scorePanel.refresh();
       }

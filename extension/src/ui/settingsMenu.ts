@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { resolveAiButtonsMode } from "../core/aiAvailability";
 import { resolveArchitecturePattern } from "../core/architecture";
 import { resolveGraphViewMode } from "../core/graphOps";
 import { resolveCodeLensMode } from "../core/views";
@@ -48,6 +49,11 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
     microkernel: { label: t("Microkernel (Core + Plugins)"), detail: t("Central Kernel with independent Plugins around it") },
     pipeline: { label: t("Pipes & Filters (Pipeline)"), detail: t("Unidirectional processing stages Stage 1 → Stage 2 → …") },
   };
+  const aiButtonsModes: Record<string, { label: string; detail: string }> = {
+    auto: { label: t("Auto (when AI agent is connected)"), detail: t("Show AI context and Ask AI buttons only when a chat model or AI extension is detected.") },
+    always: { label: t("Always show"), detail: t("Always show AI context and Ask AI buttons (for example, to paste context into external AI tools).") },
+    never: { label: t("Hidden"), detail: t("Hide AI context and Ask AI buttons in panels and Quick Fixes.") },
+  };
   const on = t("on"), off = t("off");
   for (;;) {
     const settings = vscode.workspace.getConfiguration("nomos");
@@ -56,11 +62,13 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
     const onSave = settings.get<boolean>("analyzeOnSave", false);
     const graphView = resolveGraphViewMode(settings.get("graph.viewMode", "auto"));
     const archPattern = resolveArchitecturePattern(settings.get("architecture.pattern", "auto"));
+    const aiButtons = resolveAiButtonsMode(settings.get("ai.uiButtons", "auto"));
     const items: (vscode.QuickPickItem & { id: string })[] = [
       { id: "codeLens", label: `$(symbol-numeric) ${t("Metrics above the code")}`, description: (lensModes[lens] ?? lensModes.notable).label, detail: t("CodeLens above functions and types.") },
       { id: "diagnostics", label: `$(eye) ${t("Findings in the editor")}`, description: (looks[look] ?? looks.hint).label, detail: t("The Findings view lists them in every case.") },
       { id: "graphView", label: `$(type-hierarchy) ${t("Dependency graph view")}`, description: (graphViews[graphView] ?? graphViews.auto).label, detail: t("Switch between the graph, DSM matrix and Architecture view.") },
       { id: "archPattern", label: `$(layers) ${t("Architecture pattern")}`, description: (archPatterns[archPattern] ?? archPatterns.auto).label, detail: t("Pattern lens for Architecture view, Problems (ARCH001) and Score.") },
+      { id: "aiButtons", label: `$(sparkle) ${t("AI buttons")}`, description: (aiButtonsModes[aiButtons] ?? aiButtonsModes.auto).label, detail: t("Show or hide AI context and Ask AI buttons in panels and Quick Fixes.") },
       { id: "analyzeOnSave", label: `$(save) ${t("Analyze after saving")}`, description: onSave ? on : off, detail: t("Runs the analysis again after a file is saved.") },
       { id: "practices", label: `$(checklist) ${t("Practices…")}`, detail: t("Which rules run; metrics are shown either way.") },
       { id: "all", label: `$(settings-gear) ${t("All Nomos settings…")}` },
@@ -82,6 +90,11 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
         Object.entries(archPatterns).map(([id, p]) => ({ id, label: p.label, detail: p.detail, description: id === archPattern ? t("current") : undefined })),
         { title: t("Architecture pattern") });
       if (choice && choice.id !== archPattern) await update("architecture.pattern", choice.id);
+    } else if (picked.id === "aiButtons") {
+      const choice = await vscode.window.showQuickPick(
+        Object.entries(aiButtonsModes).map(([id, m]) => ({ id, label: m.label, detail: m.detail, description: id === aiButtons ? t("current") : undefined })),
+        { title: t("AI buttons") });
+      if (choice && choice.id !== aiButtons) await update("ai.uiButtons", choice.id);
     } else if (picked.id === "analyzeOnSave") await update("analyzeOnSave", !onSave);
     else if (picked.id === "diagnostics") {
       const choice = await vscode.window.showQuickPick(

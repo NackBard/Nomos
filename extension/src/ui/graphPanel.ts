@@ -27,6 +27,7 @@ import { graphStrings } from "./graphStrings";
 import { interfaceTranslator } from "./translate";
 import type { GraphNodeInput } from "../core/aiContext";
 import { askAiAboutArchitecture, askAiAboutGraphNode, copyArchitectureAiContext, copyGraphNodeAiContext } from "./aiBridge";
+import { aiButtonVisibility } from "./aiAvailability";
 
 let panel: vscode.WebviewPanel | undefined;
 let level: GraphLevel = "module";
@@ -112,6 +113,16 @@ async function resolveModuleView(runs: AnalysisRun[]): Promise<ResolvedGraphView
   }
 }
 
+function graphStringsForPanel(t: ReturnType<typeof interfaceTranslator>): ReturnType<typeof graphStrings> {
+  const strings = graphStrings(t);
+  const ai = aiButtonVisibility();
+  return {
+    ...strings,
+    copyAi: ai.copyAi ? strings.copyAi : "",
+    askAi: ai.askAi ? strings.askAi : "",
+  };
+}
+
 async function send(): Promise<void> {
   if (!panel) return;
   // A hidden page has no size to fit the graph to, so it gets the data when it is shown.
@@ -140,7 +151,7 @@ async function send(): Promise<void> {
         reveal,
         revealFile,
         inspect: inspector() !== undefined,
-        strings: graphStrings(t),
+        strings: graphStringsForPanel(t),
       });
       return;
     }
@@ -160,7 +171,7 @@ async function send(): Promise<void> {
         reveal,
         revealFile,
         inspect: inspector() !== undefined,
-        strings: graphStrings(t),
+        strings: graphStringsForPanel(t),
       });
       return;
     }
@@ -236,7 +247,7 @@ async function send(): Promise<void> {
     egoCenter,
     egoMode,
     inspect: inspector() !== undefined,
-    strings: graphStrings(t),
+    strings: graphStringsForPanel(t),
   });
 }
 

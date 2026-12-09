@@ -14,16 +14,17 @@
 
 | Расширение | Что делает |
 |---|---|
-| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | Единое ядро: интерактивный Инспектор с умным онбордингом и фильтрами Git/уверенности, Quick Fix (`nomos-disable-next-line`), умный кликабельный CodeLens, разгруженный направленный граф зависимостей и опциональная **матрица DSM**, UML-диаграммы классов, встроенные панели Score (**Обзор** и **Аналитика графа**), кнопка «Контекст для ИИ», встроенные чат-участники (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) и MCP-сервер; работает 100% локально без ИИ; русский и английский интерфейс |
+| [**Nomos**](https://marketplace.visualstudio.com/items?itemName=honestarchitector.nomos) | Единое ядро: интерактивный Инспектор с умным онбордингом и фильтрами Git/уверенности, Quick Fix (`nomos-disable-next-line`), умный кликабельный CodeLens, **Вид архитектуры** (6 паттернов и поиск нарушений `ARCH001`), разгруженный направленный граф зависимостей с подсветкой файла и опциональной **матрицей DSM**, UML-диаграммы классов, встроенные панели Score (**Обзор** и **Аналитика графа**), автоскрытие кнопок ИИ (`nomos.ai.uiButtons`), встроенные чат-участники (`@nomos-review`, `@nomos-perf`, `@nomos-arch`) и MCP-сервер; работает 100% локально без ИИ; русский и английский интерфейс |
 | **Nomos: C#**, **Go**, **TypeScript and JavaScript**, **Python**, **Java**, **Kotlin**, **Ruby** | Языковые пакеты: по родному анализатору на язык с инкрементальным кэшем и эвристиками конкурентности (`CON001–CON006`). Инспектор сам находит языки проекта и предлагает недостающие пакеты в один клик |
 
 <table>
 <tr>
+<td width="50%"><img src="docs/images/architecture-view.png" alt="Вид архитектуры (Onion / Clean) в Nomos"><br><sub>Вид архитектуры: слои Onion / Clean и отклонения направлений</sub></td>
 <td width="50%"><img src="docs/images/dsm-matrix.png" alt="Матрица зависимостей DSM в Nomos"><br><sub>Матрица зависимостей (DSM) для больших проектов</sub></td>
-<td width="50%"><img src="docs/images/score-system.png" alt="Панель системы Nomos Score"><br><sub>Обзор Nomos Score: баллы, ключевые проблемы и переход в код</sub></td>
 </tr>
 <tr>
-<td colspan="2" align="center"><img src="docs/images/class-diagram.png" alt="Диаграмма классов модуля"><br><sub>UML-диаграмма классов модуля</sub></td>
+<td width="50%"><img src="docs/images/score-system.png" alt="Панель системы Nomos Score"><br><sub>Обзор Nomos Score: баллы, ключевые проблемы и переход в код</sub></td>
+<td width="50%"><img src="docs/images/class-diagram.png" alt="Диаграмма классов модуля"><br><sub>UML-диаграмма классов модуля</sub></td>
 </tr>
 </table>
 
