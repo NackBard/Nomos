@@ -147,6 +147,11 @@ export function graphStrings(t: Translate) {
     archOpenTypes: t.template("Types"),
     archOpenScore: t.template("Score"),
     archCollapseZone: t.template("Collapse"),
+    excludeModuleBtn: t.template("Exclude"),
+    excludeModuleTip: t.template("Exclude this module or its folder from Nomos analysis"),
+    externalPackagesLabel: t.template("External packages"),
+    excludedCountBadge: t.template("Excluded: {0}"),
+    excludedCountTip: t.template("Click to inspect or restore excluded modules and folders"),
     // Clean toolbar & navigation
     backToModules: t.template("← Modules"),
     backToModulesHint: t.template("Return to modules view (Alt+←)"),

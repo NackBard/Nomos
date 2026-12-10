@@ -261,10 +261,11 @@ export async function selectBundled(registry: Registry, hasFiles: (globs: string
 
 /**
  * The workspace an analyzer sees without nomos.json: the folder itself, default settings, plus the practices chosen
- * in the VS Code settings (D-050). `practices` in nomos.json appeared in 1.1.0.
+ * in the VS Code settings (D-050) and optional exclude globs. `practices` in nomos.json appeared in 1.1.0.
  */
-export function implicitWorkspace(config: AnalyzerConfig, practices?: string[]): Workspace {
-  return practices === undefined ? { schemaVersion: "1.0.0", analyzers: [config] } : { schemaVersion: "1.1.0", analyzers: [config], practices };
+export function implicitWorkspace(config: AnalyzerConfig, practices?: string[], exclude?: readonly string[]): Workspace {
+  const analyzer = exclude?.length ? { ...config, exclude: [...exclude] } : config;
+  return practices === undefined ? { schemaVersion: "1.0.0", analyzers: [analyzer] } : { schemaVersion: "1.1.0", analyzers: [analyzer], practices };
 }
 
 /**

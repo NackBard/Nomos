@@ -65,5 +65,9 @@
   "config.ai.uiButtons.auto": "Show only when a VS Code chat model or known AI assistant extension is detected.",
   "config.ai.uiButtons.always": "Always show AI context and Ask AI buttons.",
   "config.ai.uiButtons.never": "Never show AI context and Ask AI buttons.",
-  "command.showTutorial": "Quick Tour"
+  "command.showTutorial": "Quick Tour",
+  "command.manageExcludes": "Manage Exclusions",
+  "config.exclude": "Glob patterns of folders or module names excluded from analysis (third-party libraries, vendored code, generated files). Their findings and internal links are never shown.",
+  "config.respectGitignore": "Automatically exclude paths listed in the repository's .gitignore file.",
+  "config.excludeGitSubmodules": "Automatically exclude git submodule paths declared in .gitmodules."
 }

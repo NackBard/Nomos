@@ -7,7 +7,7 @@ require_relative "suppress"
 
 # Everything loaded from a root: files, namespaces, types, functions and members (D-061).
 module NomosRuby
-  SKIPPED_FOLDERS = %w[node_modules vendor tmp log coverage pkg].to_set.freeze
+  SKIPPED_FOLDERS = %w[node_modules vendor third_party third-party externals submodules tmp log coverage pkg].to_set.freeze
   GLOBAL = "(global)"
 
   SourceFile = Struct.new(:path, :text, :lines, :loc, :tokens, :directives, :import_lines, :tree, :broken, :line_texts,

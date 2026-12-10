@@ -200,6 +200,7 @@ public static class SourceCollector
     private static readonly string[] BuiltInExcludes =
     [
         "**/bin/**", "**/obj/**", "**/.git/**", "**/.vs/**", "**/node_modules/**",
+        "**/packages/**", "**/vendor/**", "**/third_party/**", "**/third-party/**", "**/externals/**", "**/submodules/**",
         "**/*.g.cs", "**/*.Designer.cs", "**/*.AssemblyInfo.cs",
     ];
 

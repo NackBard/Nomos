@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from .suppress import Directives
 
-SKIPPED_FOLDERS = {"__pycache__", "node_modules", "site-packages", "build", "dist"}
+SKIPPED_FOLDERS = {"__pycache__", "node_modules", "site-packages", "build", "dist", "vendor", "third_party", "third-party", "externals", "submodules"}
 STDLIB = set(sys.stdlib_module_names) | {"__future__"}
 BUILTINS = set(dir(__import__("builtins")))
 TRY_STAR = getattr(ast, "TryStar", None)

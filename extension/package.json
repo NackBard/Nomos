@@ -2,7 +2,7 @@
   "name": "nomos",
   "displayName": "Nomos",
   "description": "%description%",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "publisher": "honestarchitector",
   "repository": {
     "type": "git",
@@ -170,6 +170,12 @@
         "command": "nomos.showTutorial",
         "title": "%command.showTutorial%",
         "icon": "$(book)",
+        "category": "Nomos"
+      },
+      {
+        "command": "nomos.manageExcludes",
+        "title": "%command.manageExcludes%",
+        "icon": "$(exclude)",
         "category": "Nomos"
       },
       {
@@ -359,6 +365,37 @@
           "default": null,
           "scope": "resource",
           "markdownDescription": "%config.practices%"
+        },
+        "nomos.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/vendor/**",
+            "**/third_party/**",
+            "**/third-party/**",
+            "**/externals/**",
+            "**/submodules/**",
+            "**/bower_components/**",
+            "**/.venv/**",
+            "**/venv/**",
+            "**/Pods/**"
+          ],
+          "scope": "resource",
+          "description": "%config.exclude%"
+        },
+        "nomos.respectGitignore": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "%config.respectGitignore%"
+        },
+        "nomos.excludeGitSubmodules": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "%config.excludeGitSubmodules%"
         },
         "nomos.graph.direction": {
           "type": "string",

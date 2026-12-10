@@ -16,13 +16,15 @@ import type { Translate } from "./core/l10n";
 import { PracticesFileName, choiceToStore, describePractices, practiceText, readPractices, unchosenPractices } from "./core/practices";
 import { WorkspaceFileName, analyze, readWorkspace, writePractices } from "./core/runner";
 import type { Manifest } from "./core/runner";
+import { analyzerExcludeGlobs, filterRunScope } from "./core/scope";
 import { confidenceText, fileContext, findModuleTarget, lensesFor, resolveCodeLensMode } from "./core/views";
 import type { RevealTarget } from "./core/views";
 import { exportClassDiagram } from "./ui/exportDiagram";
 import type { DiagramTarget } from "./ui/exportDiagram";
-import { openGraphWindow, refreshGraph, revealModuleInGraph, showGraph } from "./ui/graphPanel";
+import { openGraphWindow, refreshGraph, revealModuleInGraph, setExcludedModulesProvider, showGraph } from "./ui/graphPanel";
 import { showSettingsMenu } from "./ui/settingsMenu";
 import { maybeOfferTutorial, showTutorial } from "./ui/tutorialPanel";
+import { manageExcludesFlow, readFolderScopeRules } from "./ui/excludeManager";
 import { interfaceTranslator } from "./ui/translate";
 import { SidebarViewProvider } from "./ui/sidebarView";
 import type { SidebarFindingItem } from "./ui/sidebarView";
@@ -140,9 +142,23 @@ class MetricLens implements vscode.CodeLensProvider {
 }
 
 export function activate(context: vscode.ExtensionContext): NomosApi {
+  let rawRuns: AnalysisRun[] = [];
   let runs: AnalysisRun[] = [];
   let previousRuns: AnalysisRun[] = [];
+  let excludedModules: string[] = [];
   let lastDeltas: RunDelta[] = [];
+
+  function applyScope(source: AnalysisRun[]): AnalysisRun[] {
+    const hidden = new Set<string>();
+    const scoped = source.map((run) => {
+      const result = filterRunScope(run, readFolderScopeRules(run.root));
+      for (const m of result.excludedModules) hidden.add(m);
+      return result.run;
+    });
+    excludedModules = [...hidden].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    return scoped;
+  }
+  setExcludedModulesProvider(() => excludedModules);
   let stale = false;
   let errors: string[] = [];
   let running: AbortController | undefined;
@@ -356,9 +372,10 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
         const runtime = analyzer.runtime ? await runtimePath(analyzer.runtime, analyzer.language, folder, analyzer.folder ?? bundleFolder) : undefined;
         const config = launchConfig(analyzer, bundleFolder, storage, runtime);
         const practices = settingPractices(folder);
-        const workspace = implicitWorkspace(config, practices);
-        if (practices === undefined) return { config, workspace };
-        // Without nomos.json the chosen practices reach the analyzer through a workspace file of our own (D-050).
+        const excludes = analyzerExcludeGlobs(readFolderScopeRules(folder));
+        const workspace = implicitWorkspace(config, practices, excludes);
+        if (practices === undefined && excludes.length === 0) return { config, workspace };
+        // Without nomos.json the chosen practices and exclude globs reach the analyzer through a workspace file of our own (D-050).
         const key = createHash("sha256").update(folder).digest("hex").slice(0, 16) + "-" + analyzer.language;
         return { config, workspace, configFile: writeWorkspaceFile(workspace, storage, key) };
       },
@@ -597,12 +614,14 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     });
     if (running !== controller) return;
     running = undefined;
+    const scopedFresh = applyScope(fresh);
     if (runs.length) {
       previousRuns = runs;
-      lastDeltas = diffRuns(previousRuns, fresh);
+      lastDeltas = diffRuns(previousRuns, scopedFresh);
     }
     stale = hasPendingDirty();
-    runs = fresh;
+    rawRuns = fresh;
+    runs = scopedFresh;
     errors = failures;
     practiceLines = lines;
     const folders = workspaceFolders();
@@ -691,9 +710,11 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     });
     if (running !== controller) return;
     running = undefined;
-    const merged = mergeRuns(runs, fresh, succeededKeys);
+    const mergedRaw = mergeRuns(rawRuns.length ? rawRuns : runs, fresh, succeededKeys);
+    const merged = applyScope(mergedRaw);
     previousRuns = runs;
     lastDeltas = diffRuns(previousRuns, merged);
+    rawRuns = mergedRaw;
     runs = merged;
     errors = failures;
     stale = hasPendingDirty();
@@ -827,6 +848,10 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     vscode.commands.registerCommand("nomos.choosePractices", choosePractices),
     vscode.commands.registerCommand("nomos.settings", () => showSettingsMenu(context.extension.id)),
     vscode.commands.registerCommand("nomos.showTutorial", () => showTutorial(context)),
+    vscode.commands.registerCommand("nomos.manageExcludes", () => manageExcludesFlow(
+      () => runs.reduce((sum, r) => sum + r.facts.modules.length, 0),
+      () => excludedModules,
+    )),
     vscode.commands.registerCommand("nomos.exportClassDiagram", (target?: DiagramTarget) => exportClassDiagram(runs, target)),
     vscode.commands.registerCommand("nomos.revealInGraph", (arg?: unknown) => {
       const ref = extractModuleRef(arg);
@@ -879,6 +904,17 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
         refreshGraph();
         scorePanel.refresh();
       }
+      if (
+        event.affectsConfiguration("nomos.exclude")
+        || event.affectsConfiguration("nomos.respectGitignore")
+        || event.affectsConfiguration("nomos.excludeGitSubmodules")
+      ) {
+        if (rawRuns.length) {
+          runs = applyScope(rawRuns);
+          publish(runs.length);
+          analyzedEvent.fire();
+        }
+      }
     }),
     vscode.workspace.onDidSaveTextDocument((document) => {
       if (document.uri.scheme === "file") recordFileChanges([document.uri.fsPath]);
@@ -901,7 +937,8 @@ export function activate(context: vscode.ExtensionContext): NomosApi {
     const cached = loadSnapshotData(snapshotPath(storage, folders));
     if (cached?.runs.length) {
       restoredFromCache = true;
-      runs = cached.runs;
+      rawRuns = cached.runs;
+      runs = applyScope(rawRuns);
       if (cached.fileGlobs) {
         for (const [key, globs] of Object.entries(cached.fileGlobs)) globsByRunKey.set(key, globs);
       }

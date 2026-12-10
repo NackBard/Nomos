@@ -177,6 +177,7 @@ export function tutorialStrings(t: Translate): TutorialStrings {
         title: t("Tailor Nomos to your workflow"),
         lead: t("Everything in Nomos is adjustable from one compact Settings menu — practices, editor noise level, graph view, and AI integration."),
         bullets: [
+          t("Third-party libraries and vendored folders (.gitignore, .gitmodules, vendor/third_party) are excluded automatically; use 'Exclude' on any module or 'Manage Exclusions' to hide or restore folders in one click."),
           t("Choose Practices to focus only on the rule groups that matter to your team."),
           t("Switch editor diagnostics between faint hints, underlined Problems, or sidebar-only."),
           t("AI buttons ('AI context' and 'Ask AI') appear automatically only when a connected AI agent is detected."),

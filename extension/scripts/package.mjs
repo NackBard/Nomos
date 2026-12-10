@@ -247,7 +247,7 @@ if (!process.argv.includes("--bundle-only")) {
     const manifest = {
       name: pack.name,
       displayName: `Nomos: ${pack.title}`,
-      description: `Adds native ${pack.title} analysis to Nomos: directed dependency graphs & DSM matrix, UML diagrams, concurrency heuristics, Score dashboards, fast incremental caching, and AI/MCP context — 100% local, no verdicts.`,
+      description: `Adds native ${pack.title} analysis to Nomos: Architecture View (6 patterns), Type Architecture zones, clean graphs & DSM without multi-edges, automatic third-party exclusions, concurrency heuristics, Score dashboards, and AI/MCP context — 100% local, no verdicts.`,
       version: core.version,
       publisher: core.publisher,
       ...(core.license ? { license: core.license } : {}),
@@ -266,11 +266,11 @@ if (!process.argv.includes("--bundle-only")) {
     fs.writeFileSync(path.join(folder, "README.md"), [
       `# Nomos: ${pack.title}`,
       "",
-      `**Adds native ${pack.title} analysis to [Nomos](${coreUrl}): directed dependency graphs & DSM matrix, UML class diagrams, concurrency analysis, Score dashboards, and structural context for AI agents — 100% local, without verdicts.**`,
+      `**Adds native ${pack.title} analysis to [Nomos](${coreUrl}): Architecture View (6 patterns), colored Type Architecture zones, clean dependency graphs & DSM matrix without multi-edges, automatic third-party exclusions, UML diagrams, concurrency analysis, Score dashboards, and structural context for AI agents — 100% local, without verdicts.**`,
       "",
-      `This language pack ships the native ${pack.title} analyzer with incremental caching and concurrency heuristics (\`CON001–CON006\`). [Nomos](${coreUrl}) (installed automatically alongside it) runs the analyzer and shows notable metrics above declarations, findings with Quick Fixes in the Inspector, de-cluttered dependency graphs and DSM matrices for large projects, UML class diagrams, built-in Score dashboards, and an embedded MCP server.`,
+      `This language pack ships the native ${pack.title} analyzer with incremental caching, built-in third-party folder exclusions, and concurrency heuristics (\`CON001–CON006\`). [Nomos](${coreUrl}) (installed automatically alongside it) runs the analyzer and shows the Architecture View by default, colored Type Architecture zones, notable CodeLens metrics, findings with Quick Fixes in the Inspector, clean dependency graphs and DSM matrices, UML class diagrams, built-in Score dashboards, and an embedded MCP server.`,
       "",
-      "![The dependency graph of modules in Nomos](https://raw.githubusercontent.com/NackBard/Nomos/main/docs/images/graph-modules.png)",
+      "![Architecture View in Nomos](https://raw.githubusercontent.com/NackBard/Nomos/main/docs/images/architecture-view.png)",
       "",
       "## Quick Start",
       "",

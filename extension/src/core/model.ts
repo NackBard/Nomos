@@ -63,6 +63,7 @@ export interface AnalyzerConfig {
   command: string[];
   cwd?: string;
   env?: Record<string, string>;
+  exclude?: string[];
   timeoutSeconds?: number;
 }
 

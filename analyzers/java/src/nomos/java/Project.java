@@ -64,7 +64,7 @@ import nomos.java.Model.TypeUnit;
 final class Project {
     static final String GLOBAL = "(global)";
     /** Build output, dependencies and tool folders; hidden folders are skipped as well. */
-    static final Set<String> SKIPPED_FOLDERS = Set.of("node_modules", "target", "build", "out", "bin");
+    static final Set<String> SKIPPED_FOLDERS = Set.of("node_modules", "target", "build", "out", "bin", "vendor", "third_party", "third-party", "externals", "submodules");
 
     final Path root;
     final List<SourceFile> files = new ArrayList<>();

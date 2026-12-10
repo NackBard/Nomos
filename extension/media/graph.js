@@ -33,6 +33,8 @@
   let archState = null;
   let typeArchState = null;
   let archShowAllLinks = false;
+  let externalPackages = {};
+  let excludedCount = 0;
   const archExpandedFolders = new Set();
   const typeArchExpandedFiles = new Set();
   let hideTransitiveOn = false;
@@ -711,6 +713,14 @@
       foldBtn.title = S.foldFolderHint;
       foldBtn.addEventListener("click", () => vscode.postMessage({ type: "foldFolder", folder: node.folder }));
     }
+    if (node.role === "module" && S.excludeModuleBtn) {
+      const exBtn = actions.appendChild(document.createElement("button"));
+      exBtn.type = "button";
+      exBtn.className = "rel-btn";
+      exBtn.textContent = S.excludeModuleBtn;
+      exBtn.title = S.excludeModuleTip;
+      exBtn.addEventListener("click", () => vscode.postMessage({ type: "excludeModule", module: node.id, folder: node.folder, label: node.label }));
+    }
     if (node.role !== "folder") {
       const ego1Btn = actions.appendChild(document.createElement("button"));
       ego1Btn.type = "button";
@@ -756,6 +766,13 @@
       verb.className = "verb";
       verb.textContent = `${line.verb} ${line.arrow} `;
       row.append(`${line.name}${line.via?.length ? `: ${line.via.join(", ")}` : ""}${line.weight > 1 ? ` (${line.weight})` : ""}`);
+    }
+    if (node.role === "module" && externalPackages[node.id]?.length && S.externalPackagesLabel) {
+      const extRow = relations.appendChild(document.createElement("div"));
+      const extLabel = extRow.appendChild(document.createElement("span"));
+      extLabel.className = "verb";
+      extLabel.textContent = `${S.externalPackagesLabel}: `;
+      extRow.appendChild(document.createTextNode(externalPackages[node.id].join(", ")));
     }
   }
 
@@ -1955,6 +1972,14 @@
       scoreBtn.textContent = S.archOpenScore;
       scoreBtn.addEventListener("click", () => vscode.postMessage({ type: "inspect", language: mod.language, role: "module", id: mod.id }));
     }
+    if (S.excludeModuleBtn) {
+      const exBtn = actions.appendChild(document.createElement("button"));
+      exBtn.type = "button";
+      exBtn.className = "rel-btn";
+      exBtn.textContent = S.excludeModuleBtn;
+      exBtn.title = S.excludeModuleTip;
+      exBtn.addEventListener("click", () => vscode.postMessage({ type: "excludeModule", module: mod.id, folder: mod.folder, label: mod.name }));
+    }
     if (S.copyAi) {
       const copyBtn = actions.appendChild(document.createElement("button"));
       copyBtn.type = "button";
@@ -2002,6 +2027,13 @@
       const none = relations.appendChild(document.createElement("div"));
       none.className = "hint";
       none.textContent = S.noLinks;
+    }
+    if (externalPackages[mod.id]?.length && S.externalPackagesLabel) {
+      const extRow = relations.appendChild(document.createElement("div"));
+      const extLabel = extRow.appendChild(document.createElement("span"));
+      extLabel.className = "verb";
+      extLabel.textContent = `${S.externalPackagesLabel}: `;
+      extRow.appendChild(document.createTextNode(externalPackages[mod.id].join(", ")));
     }
 
     const hint = relations.appendChild(document.createElement("div"));
@@ -2486,7 +2518,7 @@
     pMeta.className = "arch-panel-meta";
     pMeta.textContent = fmt(S.archFitBadge, report.fitScore, report.coverage, report.compliance);
 
-    if (S.copyAi || S.askAi) {
+    if (S.copyAi || S.askAi || excludedCount > 0) {
       const pActions = pHead.appendChild(document.createElement("div"));
       pActions.className = "arch-panel-actions";
       if (S.copyAi) {
@@ -2502,6 +2534,13 @@
         askOverviewBtn.textContent = S.askAi;
         askOverviewBtn.title = S.askAiTip;
         askOverviewBtn.addEventListener("click", () => vscode.postMessage({ type: "archAskAi" }));
+      }
+      if (excludedCount > 0 && S.excludedCountBadge) {
+        const exBadge = pActions.appendChild(document.createElement("button"));
+        exBadge.type = "button";
+        exBadge.textContent = fmt(S.excludedCountBadge, excludedCount);
+        exBadge.title = S.excludedCountTip;
+        exBadge.addEventListener("click", () => vscode.postMessage({ type: "manageExcludes" }));
       }
     }
 
@@ -3257,6 +3296,8 @@
     if (event.data.type === "architecture") {
       S = event.data.strings;
       inspectOn = event.data.inspect === true;
+      externalPackages = event.data.externalPackages ?? {};
+      excludedCount = event.data.excludedCount ?? 0;
       if (searchInput && S.searchPlaceholder) searchInput.placeholder = S.searchPlaceholder;
       drawArchitecture(event.data.report, event.data.reveal, event.data.revealFile);
       return;
@@ -3277,6 +3318,8 @@
     }
     if (event.data.type !== "graph") return;
     S = event.data.strings;
+    externalPackages = event.data.externalPackages ?? {};
+    excludedCount = event.data.excludedCount ?? 0;
     umlOn = event.data.uml === true;
     compactOn = event.data.compact !== false;
     hideTransitiveOn = event.data.hideTransitive === true;

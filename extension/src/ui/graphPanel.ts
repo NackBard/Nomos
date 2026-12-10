@@ -5,6 +5,8 @@ import { analyzeArchitecture, resolveArchitecturePattern, resolveLayerRules } fr
 import type { ArchitectureReport } from "../core/architecture";
 import { buildTypeArchitecture } from "../core/typeArchitecture";
 import type { TypeGroupBy } from "../core/typeArchitecture";
+import { externalPackagesByModule } from "../core/scope";
+import { excludeModuleFlow } from "./excludeManager";
 import { inspectCommand } from "../core/bundle";
 import type { AnalysisRun } from "../core/model";
 import {
@@ -61,6 +63,11 @@ let sessionViewChoice: ResolvedGraphView | undefined;
 let promptInFlight = false;
 /** Last computed architecture report so AI actions in the Architecture View use the exact same snapshot. */
 let lastArchReport: ArchitectureReport | undefined;
+let excludedModulesOf: () => string[] = () => [];
+
+export function setExcludedModulesProvider(provider: () => string[]): void {
+  excludedModulesOf = provider;
+}
 
 function page(webview: vscode.Webview, script: vscode.Uri): string {
   const t = interfaceTranslator();
@@ -175,6 +182,8 @@ async function send(): Promise<void> {
         type: "architecture",
         viewMode: "architecture",
         report,
+        externalPackages: externalPackagesByModule(runs),
+        excludedCount: excludedModulesOf().length,
         reveal,
         revealFile,
         inspect: inspector() !== undefined,
@@ -262,6 +271,8 @@ async function send(): Promise<void> {
     level,
     focus,
     graph,
+    externalPackages: level === "module" ? externalPackagesByModule(runs) : {},
+    excludedCount: excludedModulesOf().length,
     uml,
     compact,
     direction,
@@ -345,6 +356,7 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
     violationId?: string;
     mode?: string;
     groupBy?: string;
+    label?: string;
   }) => {
     if (message.type === "inspect" && message.id) {
       const command = inspector();
@@ -411,6 +423,10 @@ export function showGraph(context: vscode.ExtensionContext, runs: () => Analysis
     } else if (message.type === "typeGroupBy" && (message.groupBy === "role" || message.groupBy === "file")) {
       await context.globalState.update(TypeGroupKey, message.groupBy);
       void send();
+    } else if (message.type === "excludeModule" && message.module) {
+      await excludeModuleFlow({ module: message.module, folder: message.folder, label: message.label });
+    } else if (message.type === "manageExcludes") {
+      await vscode.commands.executeCommand("nomos.manageExcludes");
     } else if (message.type === "level") {
       level = message.level === "type" && focus ? "type" : "module";
       if (level === "type" && focus) focus = { module: focus.module };

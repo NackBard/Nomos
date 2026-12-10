@@ -1,6 +1,16 @@
 # Changelog
 
-The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are compatible with the core across patch releases; `0.3.2` updates the core extension only while all `0.3.0` language packs continue to work without reinstallation.
+The language packs (`nomos-csharp`, `nomos-go`, `nomos-typescript`, `nomos-python`, `nomos-java`, `nomos-kotlin`, `nomos-ruby`) are updated together with the core in `0.4.0` to include unified built-in third-party folder exclusions.
+
+## 0.4.0
+
+- **Smart analysis scope & automatic third-party exclusions (core + all 7 language packs)**:
+  - Unified built-in third-party/vendored directory skips across all 7 native analyzers (C#, Go, TypeScript/JS, Python, Java, Kotlin, Ruby), including NuGet `packages/` inside the C# analyzer and `vendor`, `third_party`, `third-party`, `externals`, `submodules` across all languages — preventing third-party packages from polluting graphs, Score, and Problems.
+  - Added `nomos.exclude` (universal vendored globs, preserving `packages/` for TS/JS monorepos), `nomos.respectGitignore` (default `true`, with proper `!` negation support), and `nomos.excludeGitSubmodules` (default `true`, parsing `.gitmodules`).
+  - Excluded/third-party packages never report findings, cycles, `ARCH001` violations, or inter-package links (`LibA → LibB`); instead, your own modules cleanly list their non-stdlib external dependencies as **External packages** inside the module card without cluttering the canvas.
+  - One-click **Exclude** button on module cards (choose *exclude folder* or *exclude only module*, with **Undo**) and **Nomos: Manage Exclusions** (`nomos.manageExcludes`, also reachable from **Nomos: Settings** and the `Excluded: N` badge in Architecture View) to inspect or restore excluded rules at any time.
+- **Updated language pack descriptions & Quick Tour**:
+  - Updated all 7 language pack Marketplace descriptions/READMEs and the built-in 5-step **Quick Tour** (`nomos.showTutorial`) to cover Architecture View, Type Architecture zones, clean toolbar, and automatic third-party exclusions.
 
 ## 0.3.2
 

@@ -431,7 +431,7 @@ class Project(root: Path) {
     companion object {
         const val GLOBAL = "(global)"
         /** Build output, dependencies and tool folders; hidden folders are skipped as well. */
-        val SKIPPED_FOLDERS = setOf("node_modules", "target", "build", "out", "bin")
+        val SKIPPED_FOLDERS = setOf("node_modules", "target", "build", "out", "bin", "vendor", "third_party", "third-party", "externals", "submodules")
 
         fun glob(pattern: String): Regex {
             val b = StringBuilder("^")

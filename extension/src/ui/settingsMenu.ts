@@ -71,6 +71,7 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
       { id: "aiButtons", label: `$(sparkle) ${t("AI buttons")}`, description: (aiButtonsModes[aiButtons] ?? aiButtonsModes.auto).label, detail: t("Show or hide AI context and Ask AI buttons in panels and Quick Fixes.") },
       { id: "analyzeOnSave", label: `$(save) ${t("Analyze after saving")}`, description: onSave ? on : off, detail: t("Runs the analysis again after a file is saved.") },
       { id: "practices", label: `$(checklist) ${t("Practices…")}`, detail: t("Which rules run; metrics are shown either way.") },
+      { id: "excludes", label: `$(exclude) ${t("Excluded paths & modules…")}`, detail: t("Inspect, exclude, or restore third-party folders, .gitignore, and submodules.") },
       { id: "tutorial", label: `$(book) ${t("Quick Tour…")}`, detail: t("Open the interactive step-by-step introduction to Nomos.") },
       { id: "all", label: `$(settings-gear) ${t("All Nomos settings…")}` },
     ];
@@ -104,6 +105,9 @@ export async function showSettingsMenu(extensionId: string): Promise<void> {
       if (choice && choice.id !== look) await update("diagnostics", choice.id);
     } else if (picked.id === "practices") {
       await vscode.commands.executeCommand("nomos.choosePractices");
+      return;
+    } else if (picked.id === "excludes") {
+      await vscode.commands.executeCommand("nomos.manageExcludes");
       return;
     } else if (picked.id === "tutorial") {
       await vscode.commands.executeCommand("nomos.showTutorial");

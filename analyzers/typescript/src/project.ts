@@ -11,7 +11,7 @@ export const extensions: Record<string, string[]> = {
 };
 
 /** Folders that hold dependencies or build output rather than sources (D-055). */
-const skippedFolders = new Set(["node_modules", "bower_components", "dist", "out", "build", "coverage"]);
+const skippedFolders = new Set(["node_modules", "bower_components", "dist", "out", "build", "coverage", "vendor", "third_party", "third-party", "externals", "submodules"]);
 
 /** A source range; the file is relative to the root with forward slashes, lines and columns from 1, end exclusive. */
 export interface Place { file: string; startLine: number; startColumn: number; endLine: number; endColumn: number }

@@ -183,7 +183,7 @@ func Discover(root string, include, exclude []string) (files []string, goMods []
 		}
 		name := entry.Name()
 		if entry.IsDir() {
-			if file != root && (name == "vendor" || name == "testdata" || name == "node_modules" || strings.HasPrefix(name, ".")) {
+			if file != root && (name == "vendor" || name == "testdata" || name == "node_modules" || name == "third_party" || name == "third-party" || name == "externals" || name == "submodules" || strings.HasPrefix(name, ".")) {
 				return filepath.SkipDir
 			}
 			return nil
